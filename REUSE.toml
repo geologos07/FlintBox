@@ -1,0 +1,40 @@
+version = 1
+
+# SPDX-License-Identifier: MPL-2.0
+# Notice for exact-byte resources and graphics. Do not insert headers into deployed scripts.
+[[annotations]]
+path = [
+    "scripts/lan-check.sh",
+    "src/FlintBox.ico",
+    "src/access-audit.sh",
+    "src/device-discovery.sh",
+    "src/device-services.sh",
+    "src/device-status.sh",
+    "src/ethernet.sh",
+    "src/family-guard.sh",
+    "src/family-panel.sh",
+    "src/family-profile-provider.lua",
+    "src/family-read.lua",
+    "src/family-uci.lua",
+    "src/family-write.lua",
+    "src/family-write.sh",
+    "src/ipv6.sh",
+    "src/local-access.sh",
+    "src/snapshot.sh",
+    "src/storage-center.sh",
+    "src/system-timers.sh",
+    "src/topology-status.sh",
+    "src/uplinks.sh",
+]
+precedence = "aggregate"
+SPDX-License-Identifier = "MPL-2.0"
+
+[[annotations]]
+path = ["src/ThirdParty/zxing.dll"]
+precedence = "aggregate"
+SPDX-License-Identifier = "Apache-2.0"
+
+[[annotations]]
+path = ["README.md", "SECURITY.md", "NOTICE.md", "TRADEMARKS.md", "THIRD-PARTY-NOTICES.md", "CONTRIBUTING.md", "USER-GUIDE.ru.md", ".gitattributes", ".gitignore"]
+precedence = "aggregate"
+SPDX-License-Identifier = "MPL-2.0"

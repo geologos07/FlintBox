@@ -1,0 +1,98 @@
+<!-- SPDX-License-Identifier: MPL-2.0 -->
+<Window x:Class="FlintBox.FamilyWindow" x:ClassModifier="internal"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Семейные сервисы" Width="930" Height="685" MinWidth="700" MinHeight="525"
+        WindowStartupLocation="CenterOwner" Background="{StaticResource Flint.Window}" Foreground="{StaticResource Flint.Foreground}" FontFamily="Segoe UI" FontSize="14" UseLayoutRounding="True">
+    <Window.Resources>
+        <Style TargetType="TextBlock">
+            <Setter Property="TextWrapping" Value="Wrap"/>
+            <Setter Property="Margin" Value="0,0,0,7"/>
+        </Style>
+        <Style TargetType="Button" BasedOn="{StaticResource Flint.Button}"><Setter Property="Margin" Value="0,0,8,7"/><Setter Property="Padding" Value="12,5"/></Style>
+        <Style TargetType="ComboBox" BasedOn="{StaticResource Flint.ComboBox}"><Setter Property="Margin" Value="0,0,8,7"/></Style>
+        <Style TargetType="TextBox" BasedOn="{StaticResource Flint.TextBox}"><Setter Property="Margin" Value="0,0,8,7"/></Style>
+    </Window.Resources>
+    <DockPanel Margin="16">
+        <TextBlock DockPanel.Dock="Top" x:Name="Device" Foreground="{StaticResource Flint.Muted}" FontSize="16"/>
+        <TabControl x:Name="Sections">
+            <TabItem Header="Профили и расписания">
+                <ScrollViewer VerticalScrollBarVisibility="Auto">
+                    <StackPanel Margin="14">
+                        <Button HorizontalAlignment="Left" Content="Обновить профили роутера" Click="ReadProfiles"/>
+                        <TextBlock x:Name="ProfilesState" AutomationProperties.LiveSetting="Polite"/>
+                        <ComboBox x:Name="Groups" SelectionChanged="GroupChanged"
+                                  AutomationProperties.Name="Профили роутера"/>
+                        <TextBlock x:Name="GroupDescription"/>
+                        <Separator Margin="0,5,0,9"/>
+                        <TextBlock Text="Предпросмотр для выбранного устройства" FontWeight="SemiBold"/>
+                        <ComboBox x:Name="Clients" AutomationProperties.Name="Устройство"
+                                  DisplayMemberPath="Label" SelectionChanged="PreviewInputChanged"/>
+                        <WrapPanel>
+                            <TextBox x:Name="DraftName" Width="165" MaxLength="64" TextChanged="PreviewInputChanged"
+                                     AutomationProperties.Name="Имя профиля"/>
+                            <ComboBox x:Name="Categories" Width="205" IsEditable="True" TextBoxBase.TextChanged="PreviewInputChanged"
+                                      AutomationProperties.Name="Категория фильтра"/>
+                            <ComboBox x:Name="AclChoice" Width="190" SelectionChanged="PreviewInputChanged"
+                                      AutomationProperties.Name="Состояние ACL для сценария"/>
+                        </WrapPanel>
+                        <TextBlock Text="Имя, категория фильтра и решение ACL для сценария."/>
+                        <WrapPanel>
+                            <ComboBox x:Name="DayChoice" Width="130" DisplayMemberPath="Label"
+                                      AutomationProperties.Name="День недели"/>
+                            <TextBox x:Name="StartTime" Text="22:00" Width="65" MaxLength="5"
+                                     AutomationProperties.Name="Начало ограничения"/>
+                            <TextBox x:Name="EndTime" Text="07:00" Width="65" MaxLength="5"
+                                     AutomationProperties.Name="Конец ограничения"/>
+                            <Button Content="Добавить интервал" Click="AddInterval"/>
+                            <Button Content="Убрать выбранный" Click="RemoveInterval"/>
+                        </WrapPanel>
+                        <ListBox x:Name="Intervals" MinHeight="46" MaxHeight="110" DisplayMemberPath="Label"
+                                 AutomationProperties.Name="Интервалы черновика" Margin="0,0,0,7"/>
+                        <Button HorizontalAlignment="Left" Content="Проверить ограничения" Click="PreviewProfile"/>
+                        <TextBlock x:Name="ProfilePreview" AutomationProperties.LiveSetting="Polite"/>
+                        <WrapPanel>
+                            <Button Content="Прочитать профиль выбранного клиента" Click="ReadEditableProfile"/>
+                            <Button x:Name="ApplyFamilyProfile" Content="Назначить профиль и расписание"
+                                    IsEnabled="False" Click="WriteProfile"/>
+                            <Button x:Name="UndoFamilyProfile" Content="Вернуть предыдущий профиль"
+                                    IsEnabled="False" Click="RestoreProfile"/>
+                        </WrapPanel>
+                        <TextBlock x:Name="ProfileWriteState" AutomationProperties.LiveSetting="Polite"/>
+                    </StackPanel>
+                </ScrollViewer>
+            </TabItem>
+            <TabItem x:Name="AghTab" Header="AdGuard Home">
+                <DockPanel Margin="14">
+                    <StackPanel DockPanel.Dock="Top">
+                        <Button Content="Обновить состояние по SSH" Click="ReadHealth" HorizontalAlignment="Left"/>
+                        <TextBlock x:Name="AghHealth" Text="Сводка SSH ещё не запрошена." AutomationProperties.LiveSetting="Polite"/>
+                        <Separator Margin="0,1,0,9"/>
+                        <CheckBox x:Name="AllowRankings" Content="Показать глобальные рейтинги доменов и клиентов"
+                                  Checked="RankingPermissionChanged" Unchecked="RankingPermissionChanged" Margin="0,0,0,7"/>
+                        <WrapPanel>
+                            <Button x:Name="PanelStatistics" Content="Статистика через GL.iNet" Click="ReadAgh"/>
+                            <Button Content="Отдельный API…" Click="ReadAgh" ToolTip="Только для самостоятельного API AdGuard Home со своими данными входа."/>
+                            <Button Content="Открыть управление DNS-кэшем" Click="OpenDnsCache"/>
+                        </WrapPanel>
+                        <TextBlock x:Name="AghState" AutomationProperties.LiveSetting="Polite"/>
+                        <WrapPanel>
+                            <ComboBox x:Name="AghPeriodChoice" Width="225" DisplayMemberPath="Label"
+                                      SelectionChanged="AghViewChanged" AutomationProperties.Name="Период статистики"/>
+                            <ComboBox x:Name="AghRankingChoice" Width="225" DisplayMemberPath="Label"
+                                      SelectionChanged="AghViewChanged" AutomationProperties.Name="Вид рейтинга"/>
+                        </WrapPanel>
+                        <TextBlock x:Name="AghSummary"/>
+                    </StackPanel>
+                    <DataGrid x:Name="Rankings" IsReadOnly="True" CanUserAddRows="False" AutoGenerateColumns="False"
+                              EnableRowVirtualization="True" HeadersVisibility="Column">
+                        <DataGrid.Columns>
+                            <DataGridTextColumn Header="Домен или клиент" Binding="{Binding Value.Label}" Width="*"/>
+                            <DataGridTextColumn Header="Запросы" Binding="{Binding Value.Count}" Width="140"/>
+                        </DataGrid.Columns>
+                    </DataGrid>
+                </DockPanel>
+            </TabItem>
+        </TabControl>
+    </DockPanel>
+</Window>

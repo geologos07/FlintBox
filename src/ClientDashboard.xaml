@@ -1,0 +1,151 @@
+<!-- SPDX-License-Identifier: MPL-2.0 -->
+<UserControl x:Class="FlintBox.ClientDashboard" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+ xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:local="clr-namespace:FlintBox"
+ Foreground="{StaticResource Flint.Foreground}">
+ <UserControl.Resources>
+  <Style TargetType="TextBlock">
+   <Setter Property="VerticalAlignment" Value="Center"/>
+   <Setter Property="TextTrimming" Value="CharacterEllipsis"/>
+  </Style>
+  <Style x:Key="Small" TargetType="TextBlock" BasedOn="{StaticResource {x:Type TextBlock}}">
+   <Setter Property="FontSize" Value="12"/>
+   <Setter Property="Foreground" Value="{StaticResource Flint.Muted}"/>
+   <Setter Property="Margin" Value="0,3,0,0"/>
+  </Style>
+  <Style TargetType="local:ClientSwitch">
+   <Setter Property="HorizontalAlignment" Value="Center"/>
+   <Setter Property="VerticalAlignment" Value="Center"/>
+   <Setter Property="Cursor" Value="Hand"/>
+   <Setter Property="ToolTipService.ShowOnDisabled" Value="True"/>
+   <Setter Property="Template">
+    <Setter.Value>
+     <ControlTemplate TargetType="local:ClientSwitch">
+      <Border x:Name="Hit" Padding="5,6" Background="Transparent" BorderThickness="1" BorderBrush="Transparent" CornerRadius="15">
+       <Grid Width="38" Height="21">
+        <Border x:Name="Track" Background="#536277" CornerRadius="11"/>
+        <Ellipse x:Name="Thumb" Width="17" Height="17" Fill="White" HorizontalAlignment="Left" Margin="2,0"/>
+        <TextBlock x:Name="Missing" Text="—" Visibility="Collapsed" HorizontalAlignment="Center" Foreground="{StaticResource Flint.Muted}"/>
+       </Grid>
+      </Border>
+      <ControlTemplate.Triggers>
+       <Trigger Property="IsChecked" Value="True">
+        <Setter TargetName="Track" Property="Background" Value="#00BFAC"/>
+        <Setter TargetName="Thumb" Property="HorizontalAlignment" Value="Right"/>
+       </Trigger>
+       <Trigger Property="IsChecked" Value="{x:Null}">
+        <Setter TargetName="Track" Property="Visibility" Value="Hidden"/>
+        <Setter TargetName="Thumb" Property="Visibility" Value="Hidden"/>
+        <Setter TargetName="Missing" Property="Visibility" Value="Visible"/>
+       </Trigger>
+       <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Hit" Property="BorderBrush" Value="{StaticResource Flint.Muted}"/></Trigger>
+       <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="Hit" Property="BorderBrush" Value="{StaticResource Flint.Accent}"/></Trigger>
+       <Trigger Property="IsEnabled" Value="False"><Setter TargetName="Hit" Property="Opacity" Value=".62"/></Trigger>
+      </ControlTemplate.Triggers>
+     </ControlTemplate>
+    </Setter.Value>
+   </Setter>
+  </Style>
+  <DataTemplate x:Key="Identity">
+   <DockPanel VerticalAlignment="Center" ToolTip="{Binding Value.Name}">
+    <TextBlock Text="{Binding Value.Icon}" ToolTip="{Binding Value.KindLabel}" FontFamily="Segoe MDL2 Assets" FontSize="18" Margin="0,0,9,0" Foreground="{StaticResource Flint.Muted}"/>
+    <StackPanel>
+     <TextBlock Text="{Binding Value.Name}" FontWeight="SemiBold"/>
+     <TextBlock Text="{Binding Value.Status}">
+      <TextBlock.Style><Style TargetType="TextBlock" BasedOn="{StaticResource Small}">
+       <Style.Triggers><DataTrigger Binding="{Binding Value.Self}" Value="True"><Setter Property="Foreground" Value="{StaticResource Flint.Accent}"/></DataTrigger></Style.Triggers>
+      </Style></TextBlock.Style>
+     </TextBlock>
+    </StackPanel>
+   </DockPanel>
+  </DataTemplate>
+  <DataTemplate x:Key="Access">
+   <StackPanel VerticalAlignment="Center">
+    <TextBlock Text="{Binding Value.Point}" ToolTip="{Binding Value.Point}"/>
+    <TextBlock Text="{Binding Value.Link}" Style="{StaticResource Small}" Foreground="{StaticResource Flint.Accent}"/>
+   </StackPanel>
+  </DataTemplate>
+  <DataTemplate x:Key="Address">
+   <StackPanel VerticalAlignment="Center" ToolTip="{Binding Value.MacHelp}">
+    <DockPanel><TextBlock DockPanel.Dock="Right" Text="{Binding Value.MacNote}" Foreground="#F6C470"/><TextBlock Text="{Binding Value.Ip}"/></DockPanel>
+    <TextBlock Text="{Binding Value.Mac}" Style="{StaticResource Small}"/>
+   </StackPanel>
+  </DataTemplate>
+  <DataTemplate x:Key="Rate">
+   <StackPanel VerticalAlignment="Center" ToolTip="↓ Приём клиентом · ↑ Отправка клиентом">
+    <TextBlock Text="{Binding Value.Down,StringFormat='↓  {0}'}"/>
+    <TextBlock Text="{Binding Value.Up,StringFormat='↑  {0}'}" Margin="0,3,0,0" Foreground="{StaticResource Flint.Muted}"/>
+   </StackPanel>
+  </DataTemplate>
+  <DataTemplate x:Key="Volume">
+   <StackPanel VerticalAlignment="Center" ToolTip="Накоплено на Flint · ↓ Получено клиентом · ↑ Отправлено">
+    <TextBlock Text="{Binding Value.Received,StringFormat='↓  {0}'}"/>
+    <TextBlock Text="{Binding Value.Sent,StringFormat='↑  {0}'}" Margin="0,3,0,0" Foreground="{StaticResource Flint.Muted}"/>
+   </StackPanel>
+  </DataTemplate>
+  <DataTemplate x:Key="Reserved">
+   <local:ClientSwitch IsChecked="{Binding Value.Reserved,Mode=OneWay}" IsEnabled="{Binding Value.CanReserve}" ToolTip="{Binding Value.ReserveHelp}"
+    AutomationProperties.Name="Резервирование IP" ChangeRequested="Reserve"/>
+  </DataTemplate>
+  <DataTemplate x:Key="Blocked">
+   <local:ClientSwitch IsChecked="{Binding Value.Blocked,Mode=OneWay}" IsEnabled="{Binding Value.CanBlock}" ToolTip="{Binding Value.BlockHelp}"
+    AutomationProperties.Name="Блокировка клиента" ChangeRequested="Block"/>
+  </DataTemplate>
+  <DataTemplate x:Key="Actions">
+   <Button Content="•••" Click="Details" HorizontalAlignment="Center" VerticalAlignment="Center" Padding="7,4" ToolTip="Карточка и управление устройством" AutomationProperties.Name="Карточка клиента"/>
+  </DataTemplate>
+  <DataTemplate x:Key="Radio">
+   <StackPanel VerticalAlignment="Center" ToolTip="* Ширина канала точки доступа">
+    <TextBlock Text="{Binding Value.Radio}"/><TextBlock Text="{Binding Value.Channel}" Style="{StaticResource Small}"/>
+   </StackPanel>
+  </DataTemplate>
+  <DataTemplate x:Key="RadioRates"><TextBlock Text="{Binding Value.Rates}" ToolTip="Скорость радиолинии со стороны точки доступа в Мбит/с"/></DataTemplate>
+  <Style TargetType="Expander">
+   <Setter Property="Foreground" Value="{StaticResource Flint.Foreground}"/>
+   <Setter Property="Background" Value="{StaticResource Flint.Panel}"/>
+   <Setter Property="Padding" Value="6,8,6,6"/>
+   <Setter Property="Margin" Value="0,3"/>
+   <Setter Property="IsExpanded" Value="True"/>
+  </Style>
+ </UserControl.Resources>
+ <DockPanel>
+  <DockPanel DockPanel.Dock="Top" Margin="0,0,0,10">
+   <Button x:Name="Settings" DockPanel.Dock="Right" Content="⚙  Настройки" Click="OpenSettings" Margin="8,0,0,0" Padding="12,7"/>
+   <ComboBox x:Name="Sort" DockPanel.Dock="Right" Width="193" SelectedIndex="0" SelectionChanged="SortChanged" ToolTip="Сортировка клиентов">
+    <ComboBoxItem>По умолчанию</ComboBoxItem><ComboBoxItem>По имени</ComboBoxItem><ComboBoxItem>По IP-адресу</ComboBoxItem>
+    <ComboBoxItem>Скорость ↓</ComboBoxItem><ComboBoxItem>Скорость ↑</ComboBoxItem><ComboBoxItem>Трафик ↓</ComboBoxItem><ComboBoxItem>Трафик ↑</ComboBoxItem>
+   </ComboBox>
+   <TextBlock x:Name="AccessMode" Margin="0,0,16,0" Foreground="{StaticResource Flint.Muted}" ToolTip="Режим GL.iNet. В чёрном списке блокируются отмеченные устройства. В белом списке доступ разрешён только перечисленным устройствам."/>
+   <TextBlock Text="Поиск" Margin="0,0,8,0" Foreground="{StaticResource Flint.Muted}"/>
+   <TextBox x:Name="Query" TextChanged="SearchChanged" Padding="9,6" Margin="0,0,10,0" ToolTip="Поиск по имени, IP, MAC, точке и радиолинии" AutomationProperties.Name="Поиск клиентов"/>
+  </DockPanel>
+  <Popup x:Name="Preferences" PlacementTarget="{Binding ElementName=Settings}" Placement="Bottom" StaysOpen="False" AllowsTransparency="True">
+   <Border Background="{StaticResource Flint.Panel}" BorderBrush="{StaticResource Flint.Border}" BorderThickness="1" CornerRadius="9" Padding="7">
+    <StackPanel>
+     <Button x:Name="ResetTraffic" HorizontalContentAlignment="Left" Padding="12,10" Content="Сброс статистики трафика" Click="Reset"/>
+     <Button x:Name="ChangeUnits" HorizontalContentAlignment="Left" Margin="0,4" Padding="12,10" Click="Units"/>
+     <DockPanel Background="{StaticResource Flint.ButtonFill}" LastChildFill="False">
+      <local:ClientSwitch x:Name="AutoRemove" DockPanel.Dock="Right" Margin="6,2" AutomationProperties.Name="Автоматическое удаление отключенных клиентов" ChangeRequested="ChangeAuto"/>
+      <TextBlock Foreground="{StaticResource Flint.Foreground}" Margin="12,0,8,0" Text="Автоматическое удаление отключенных клиентов"/>
+     </DockPanel>
+     <DockPanel Background="{StaticResource Flint.ButtonFill}" LastChildFill="False" Margin="0,4,0,0"
+                ToolTip="Только в этом окне. Показывает записи DHCP и кэша соседей без подтверждённого подключения.">
+      <local:ClientSwitch x:Name="ShowUnknown" DockPanel.Dock="Right" Margin="6,2" IsChecked="False"
+        AutomationProperties.Name="Показывать неподтверждённые подключения" ChangeRequested="ToggleUnknown"/>
+      <TextBlock Foreground="{StaticResource Flint.Foreground}" Margin="12,0,8,0" Text="Показывать неподтверждённые подключения"/>
+     </DockPanel>
+    </StackPanel>
+   </Border>
+  </Popup>
+  <Border x:Name="Notice" DockPanel.Dock="Top" CornerRadius="6" Padding="12,8" Margin="0,0,0,7">
+   <TextBlock x:Name="StatusLine" TextWrapping="Wrap"/>
+  </Border>
+  <TextBlock DockPanel.Dock="Bottom" Text="↓ Приём клиентом   ↑ Отправка   ·   RX/TX радиолинии — со стороны точки   ·   Двойной щелчок открывает карточку" Style="{StaticResource Small}" TextWrapping="Wrap"/>
+  <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+   <StackPanel>
+    <Expander x:Name="OnlineGroup"><DataGrid x:Name="Online"/></Expander>
+    <Expander x:Name="OfflineGroup" Visibility="Collapsed"><DataGrid x:Name="Offline"/></Expander>
+    <Expander x:Name="OtherGroup" Visibility="Collapsed" ToolTip="Аренда DHCP или запись в кэше соседей сама по себе не подтверждает подключение."><DataGrid x:Name="Other"/></Expander>
+   </StackPanel>
+  </ScrollViewer>
+ </DockPanel>
+</UserControl>

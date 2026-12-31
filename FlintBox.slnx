@@ -1,0 +1,9 @@
+<!-- SPDX-License-Identifier: MPL-2.0 -->
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/FlintBox.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/FlintBox.Tests.csproj" />
+  </Folder>
+</Solution>

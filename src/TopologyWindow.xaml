@@ -1,0 +1,114 @@
+<!-- SPDX-License-Identifier: MPL-2.0 -->
+<Window x:Class="FlintBox.TopologyWindow" x:ClassModifier="internal"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="FlintBox · Топология сети" Width="956" Height="700" MinWidth="760" MinHeight="545"
+        WindowStartupLocation="CenterOwner" UseLayoutRounding="True">
+    <Window.Resources>
+        <Style x:Key="Detail" TargetType="TextBlock">
+            <Setter Property="Foreground" Value="{StaticResource Flint.Muted}"/>
+            <Setter Property="TextWrapping" Value="Wrap"/>
+        </Style>
+        <Style x:Key="Node" TargetType="Border">
+            <Setter Property="Background" Value="{StaticResource Flint.Panel}"/>
+            <Setter Property="BorderBrush" Value="{StaticResource Flint.Border}"/>
+            <Setter Property="BorderThickness" Value="1"/>
+            <Setter Property="CornerRadius" Value="8"/>
+            <Setter Property="Padding" Value="12"/>
+        </Style>
+        <Style x:Key="NodeTitle" TargetType="TextBlock">
+            <Setter Property="FontWeight" Value="SemiBold"/>
+            <Setter Property="FontSize" Value="16"/>
+            <Setter Property="Margin" Value="0,0,0,5"/>
+        </Style>
+    </Window.Resources>
+    <Grid Margin="18">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition/>
+        </Grid.RowDefinitions>
+        <DockPanel>
+            <Button DockPanel.Dock="Right" x:Name="ReadButton" Content="Обновить состояние линии" Click="ReadLine"
+                    VerticalAlignment="Center" Padding="12,7"/>
+            <TextBlock Text="Топология сети" FontSize="26" FontWeight="SemiBold" Margin="0,0,18,0"/>
+        </DockPanel>
+        <UniformGrid Grid.Row="1" Columns="3" Margin="0,12,0,7">
+            <Border Style="{StaticResource Node}" Margin="0,0,4,0">
+                <StackPanel>
+                    <TextBlock Text="Flint 2" Style="{StaticResource NodeTitle}"/>
+                    <TextBlock x:Name="FlintStatus" Style="{StaticResource Detail}"/>
+                </StackPanel>
+            </Border>
+            <Border Style="{StaticResource Node}" Margin="4,0">
+                <StackPanel>
+                    <TextBlock Text="Проводная линия" Style="{StaticResource NodeTitle}"/>
+                    <TextBlock x:Name="WireStatus" Style="{StaticResource Detail}"/>
+                </StackPanel>
+            </Border>
+            <Border Style="{StaticResource Node}" Margin="4,0,0,0">
+                <StackPanel>
+                    <TextBlock Text="MikroTik AP" Style="{StaticResource NodeTitle}"/>
+                    <TextBlock x:Name="AgentStatus" Style="{StaticResource Detail}"/>
+                </StackPanel>
+            </Border>
+        </UniformGrid>
+        <TextBlock x:Name="Feedback" Grid.Row="2" Style="{StaticResource Detail}" Margin="0,0,0,10"
+                   AutomationProperties.LiveSetting="Polite"/>
+        <TabControl x:Name="Sections" Grid.Row="3">
+            <TabItem Header="Подключения">
+                <DockPanel Margin="10">
+                    <TextBlock DockPanel.Dock="Top" Text="Станции Wi-Fi по текущим снимкам. При совпадении записей точка не определена."
+                               Style="{StaticResource Detail}" Margin="0,0,0,8"/>
+                    <DataGrid x:Name="Stations" AutoGenerateColumns="False" IsReadOnly="True" CanUserAddRows="False"
+                              AutomationProperties.Name="Ассоциации Wi-Fi">
+                        <DataGrid.Columns>
+                            <DataGridTextColumn Header="Устройство" Binding="{Binding Value.Name}" SortMemberPath="Value.Name" Width="1.2*"/>
+                            <DataGridTextColumn Header="MAC" Binding="{Binding Value.Mac}" SortMemberPath="Value.Mac" Width="*"/>
+                            <DataGridTextColumn Header="Точка" Binding="{Binding Value.Point}" SortMemberPath="Value.Point" Width="*"/>
+                            <DataGridTextColumn Header="IP" Binding="{Binding Value.Ip}" SortMemberPath="Value.Ip" Width="0.8*"/>
+                            <DataGridTextColumn Header="Сигнал" Binding="{Binding Value.Signal}" SortMemberPath="Value.Signal" Width="0.6*"/>
+                        </DataGrid.Columns>
+                    </DataGrid>
+                </DockPanel>
+            </TabItem>
+            <TabItem Header="Роуминг">
+                <DockPanel Margin="10">
+                    <TextBlock x:Name="HistoryState" DockPanel.Dock="Top" Style="{StaticResource Detail}" Margin="0,0,0,8"/>
+                    <DataGrid x:Name="Moves" AutoGenerateColumns="False" IsReadOnly="True" CanUserAddRows="False"
+                              AutomationProperties.Name="История роуминга">
+                        <DataGrid.Columns>
+                            <DataGridTextColumn Header="Время ПК" Binding="{Binding Value.Time}" SortMemberPath="Value.Time" Width="*"/>
+                            <DataGridTextColumn Header="Устройство" Binding="{Binding Value.Client}" SortMemberPath="Value.Client" Width="1.3*"/>
+                            <DataGridTextColumn Header="С точки" Binding="{Binding Value.From}" SortMemberPath="Value.From" Width="*"/>
+                            <DataGridTextColumn Header="На точку" Binding="{Binding Value.To}" SortMemberPath="Value.To" Width="*"/>
+                            <DataGridTextColumn Header="Источники" Binding="{Binding Value.Sources}" SortMemberPath="Value.Sources" Width="1.25*"/>
+                        </DataGrid.Columns>
+                    </DataGrid>
+                </DockPanel>
+            </TabItem>
+            <TabItem Header="Порты">
+                <ScrollViewer VerticalScrollBarVisibility="Auto">
+                    <StackPanel Margin="12">
+                        <TextBlock x:Name="LinkDetail" Style="{StaticResource Detail}" Margin="0,0,0,12"/>
+                        <WrapPanel>
+                            <ComboBox x:Name="Ports" Width="185" Margin="0,0,8,7"
+                                      AutomationProperties.Name="Порт Flint для диагностики"
+                                      SelectionChanged="PortChanged"/>
+                            <Button x:Name="OpenPort" Content="Диагностика Ethernet…" Margin="0,0,0,7" Padding="11,5"
+                                    IsEnabled="False" Click="OpenPortDetails"/>
+                        </WrapPanel>
+                    </StackPanel>
+                </ScrollViewer>
+            </TabItem>
+            <TabItem Header="Оборудование и режимы">
+                <ScrollViewer VerticalScrollBarVisibility="Auto">
+                    <StackPanel Margin="12">
+                        <TextBlock x:Name="Hardware" Style="{StaticResource Detail}"/>
+                    </StackPanel>
+                </ScrollViewer>
+            </TabItem>
+        </TabControl>
+    </Grid>
+</Window>

@@ -1,0 +1,53 @@
+<!-- SPDX-License-Identifier: MPL-2.0 -->
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <ApplicationIcon>FlintBox.ico</ApplicationIcon>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <Version>1.9.5</Version>
+    <InformationalVersion>1.9.5-public</InformationalVersion>
+    <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
+    <DebugType>none</DebugType>
+    <DebugSymbols>false</DebugSymbols>
+    <PathMap>$(MSBuildProjectDirectory)=/_/src</PathMap>
+    <Product>FlintBox</Product>
+    <Description>Мониторинг GL.iNet Flint 2</Description>
+    <Authors>geologos07</Authors>
+    <Company>FlintBox</Company>
+    <PackageLicenseExpression>MPL-2.0</PackageLicenseExpression>
+    <RepositoryUrl>https://github.com/geologos07/FlintBox</RepositoryUrl>
+  </PropertyGroup>
+  <ItemGroup><Resource Include="FlintBox.ico"/></ItemGroup>
+  <ItemGroup><EmbeddedResource Include="snapshot.sh" LogicalName="snapshot.sh"/></ItemGroup>
+  <ItemGroup>
+    <EmbeddedResource Include="storage-center.sh" LogicalName="storage-center.sh"/>
+    <EmbeddedResource Include="topology-status.sh" LogicalName="topology-status.sh"/>
+    <EmbeddedResource Include="access-audit.sh" LogicalName="access-audit.sh"/>
+    <EmbeddedResource Include="device-services.sh" LogicalName="device-services.sh"/>
+    <EmbeddedResource Include="device-discovery.sh" LogicalName="device-discovery.sh"/>
+    <EmbeddedResource Include="device-status.sh" LogicalName="device-status.sh"/>
+    <EmbeddedResource Include="../scripts/lan-check.sh" LogicalName="lan-check.sh"/>
+    <EmbeddedResource Include="local-access.sh" LogicalName="local-access.sh"/>
+    <EmbeddedResource Include="uplinks.sh" LogicalName="uplinks.sh"/>
+    <EmbeddedResource Include="family-panel.sh" LogicalName="family-panel.sh"/>
+    <EmbeddedResource Include="family-read.lua" LogicalName="family-read.lua"/>
+    <EmbeddedResource Include="family-guard.sh" LogicalName="family-guard.sh"/>
+    <EmbeddedResource Include="family-write.sh" LogicalName="family-write.sh"/>
+    <EmbeddedResource Include="family-write.lua" LogicalName="family-write.lua"/>
+    <EmbeddedResource Include="family-profile-provider.lua" LogicalName="family-profile-provider.lua"/>
+    <EmbeddedResource Include="family-uci.lua" LogicalName="family-uci.lua"/>
+    <EmbeddedResource Include="ipv6.sh" LogicalName="ipv6.sh"/>
+    <EmbeddedResource Include="system-timers.sh" LogicalName="system-timers.sh"/>
+    <EmbeddedResource Include="ethernet.sh" LogicalName="ethernet.sh"/>
+  </ItemGroup>
+  <ItemGroup>
+    <None Include="../LICENSE;../NOTICE.md;../THIRD-PARTY-NOTICES.md;../TRADEMARKS.md"
+          Link="%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="Always"/>
+    <Reference Include="zxing"><HintPath>ThirdParty/zxing.dll</HintPath><Private>true</Private></Reference>
+    <None Update="ThirdParty/Apache-2.0.txt" CopyToOutputDirectory="PreserveNewest"/>
+    <None Update="ThirdParty/NOTICE.txt" CopyToOutputDirectory="PreserveNewest"/>
+  </ItemGroup>
+</Project>

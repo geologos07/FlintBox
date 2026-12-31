@@ -1,0 +1,70 @@
+<!-- SPDX-License-Identifier: MPL-2.0 -->
+<Window x:Class="FlintBox.FirstSetupWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        x:ClassModifier="internal"
+        Title="FlintBox · Первое подключение" Width="615" SizeToContent="Height"
+        MinHeight="480" MaxHeight="740" WindowStartupLocation="CenterOwner" ResizeMode="CanResize"
+        Background="{StaticResource Flint.Window}" Foreground="{StaticResource Flint.Foreground}" FontFamily="Segoe UI" FontSize="14" UseLayoutRounding="True">
+ <Window.Resources>
+  <Style TargetType="TextBlock">
+   <Setter Property="TextWrapping" Value="Wrap"/>
+  </Style>
+  <Style TargetType="Button" BasedOn="{StaticResource Flint.Button}"><Setter Property="HorizontalAlignment" Value="Left"/><Setter Property="Margin" Value="0,6,8,2"/><Setter Property="Padding" Value="12,7"/></Style>
+  <Style TargetType="TextBox" BasedOn="{StaticResource Flint.TextBox}"><Setter Property="Margin" Value="0,4,0,8"/><Setter Property="Padding" Value="7,5"/></Style>
+  <Style TargetType="PasswordBox" BasedOn="{StaticResource Flint.PasswordBox}"><Setter Property="Margin" Value="0,4,0,8"/><Setter Property="Padding" Value="7,5"/></Style>
+  <Style TargetType="ComboBox" BasedOn="{StaticResource Flint.ComboBox}"><Setter Property="Margin" Value="0,4,0,8"/></Style>
+ </Window.Resources>
+ <ScrollViewer VerticalScrollBarVisibility="Auto">
+  <StackPanel Margin="24">
+   <TextBlock Text="Первое подключение Flint 2" FontSize="24" FontWeight="SemiBold"/>
+   <TextBlock Text="Подключите ПК напрямую к порту LAN роутера или к его заводской сети Wi-Fi." Margin="0,10,0,2"/>
+   <Button x:Name="Wifi" Content="Подключить Wi-Fi по QR или вручную" Click="OpenWifi"/>
+
+   <TextBlock Text="Локальный IPv4-адрес роутера" Margin="0,14,0,0"/>
+   <TextBox x:Name="Address" MaxLength="15" HorizontalAlignment="Left"
+            Width="170" AutomationProperties.Name="Локальный IPv4-адрес роутера"/>
+   <CheckBox x:Name="Https" IsChecked="True" Content="Использовать HTTPS" Foreground="{StaticResource Flint.Foreground}" Margin="0,0,0,8"/>
+   <StackPanel x:Name="CertificateOptions" Visibility="Collapsed">
+    <TextBlock Text="Для самоподписанного сертификата укажите SHA-256, полученный по доверенному каналу."/>
+    <TextBox x:Name="CertificatePin" MaxLength="96" AutomationProperties.Name="SHA-256 сертификата HTTPS"/>
+   </StackPanel>
+   <CheckBox x:Name="Trust" Foreground="{StaticResource Flint.Foreground}" VerticalContentAlignment="Center">
+    <TextBlock Text="Я подключён к своему Flint 2 по доверенному изолированному кабелю или Wi-Fi."/>
+   </CheckBox>
+   <TextBlock x:Name="TransportNotice" Foreground="{StaticResource Flint.Warning}" Margin="0,5,0,0"
+              Text="При HTTP пароль передаётся по этому соединению без шифрования."/>
+   <Button x:Name="Probe" Content="Проверить состояние" Click="CheckRouter" IsEnabled="False"/>
+
+   <StackPanel x:Name="PasswordForm" Visibility="Collapsed" Margin="0,10,0,0">
+    <TextBlock Text="Новый пароль администратора (root)"/>
+    <PasswordBox x:Name="Password" MaxLength="63" AutomationProperties.Name="Новый пароль администратора"/>
+    <TextBlock Text="Повторите пароль"/>
+    <PasswordBox x:Name="Confirmation" MaxLength="63" AutomationProperties.Name="Повторите пароль"/>
+    <TextBlock Foreground="{StaticResource Flint.Muted}" Text="10–63 символа. Используйте допустимые знаки, латинские буквы и цифры, сочетая хотя бы две группы символов."/>
+    <Grid Margin="0,8,0,0">
+     <Grid.ColumnDefinitions>
+      <ColumnDefinition Width="*"/>
+      <ColumnDefinition Width="*"/>
+     </Grid.ColumnDefinitions>
+     <StackPanel Margin="0,0,8,0">
+      <TextBlock Text="Язык панели"/>
+      <ComboBox x:Name="LanguageChoice" SelectedIndex="1" SelectedValuePath="Tag" AutomationProperties.Name="Язык панели">
+       <ComboBoxItem Content="English" Tag="en"/>
+       <ComboBoxItem Content="Русский" Tag="ru"/>
+      </ComboBox>
+     </StackPanel>
+     <StackPanel Grid.Column="1">
+      <TextBlock Text="Часовой пояс"/>
+      <ComboBox x:Name="ZoneChoice" AutomationProperties.Name="Часовой пояс"/>
+     </StackPanel>
+    </Grid>
+    <Button x:Name="Apply" Content="Установить пароль" Click="ApplyPassword"/>
+   </StackPanel>
+
+   <TextBlock x:Name="Status" Foreground="{StaticResource Flint.Accent}" Margin="0,10,0,0"
+              AutomationProperties.LiveSetting="Polite"/>
+   <Button Content="Закрыть" IsCancel="True" HorizontalAlignment="Right" Margin="0,12,0,0"/>
+  </StackPanel>
+ </ScrollViewer>
+</Window>

@@ -1,0 +1,2 @@
+ZXing.Net 0.16.11 · Michael Jahn and contributors · https://github.com/micjahn/ZXing.Net/
+Unmodified net9.0 assembly from the ZXing.Net NuGet distribution. Apache License 2.0, see Apache-2.0.txt.
