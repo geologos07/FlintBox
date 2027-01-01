@@ -74,6 +74,7 @@ public partial class MainWindow
         panelRequest=null;
         if(!PanelReady || active!=session)return;
         panelSnapshot=result;
+        panelTime=result==null?null:DateTimeOffset.UtcNow;
         panelNotice=result==null ? "Статистика GL.iNet недоступна. Основной опрос продолжен." : "";
         DrawDashboard();
     }

@@ -7,8 +7,8 @@
     <ApplicationIcon>FlintBox.ico</ApplicationIcon>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
-    <Version>1.10.0</Version>
-    <InformationalVersion>1.10.0-public</InformationalVersion>
+    <Version>2.0.0</Version>
+    <InformationalVersion>2.0.0-public</InformationalVersion>
     <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
     <DebugType>none</DebugType>
     <DebugSymbols>false</DebugSymbols>

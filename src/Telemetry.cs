@@ -28,7 +28,13 @@ public sealed record Link(
 public sealed record Client(
     string Name, string Ip, string Mac, string Status, string Band, string Signal,
     string Standard, int? Channel, int? FrequencyMHz, int? WidthMHz,
-    double? RxMbps, double? TxMbps, bool RadioWidthOnly, string AccessPoint = "—");
+    double? RxMbps, double? TxMbps, bool RadioWidthOnly, string AccessPoint = "—")
+{
+    internal StationRadioMetrics? RadioMetrics { get; init; }
+}
+
+internal sealed record StationRadioMetrics(int? NoiseDbm, int? SnrDb, int? RxMcs, int? TxMcs,
+    int? RxStreams, int? TxStreams, long? TxRetries, long? TxFailed);
 
 public sealed class Telemetry
 {
@@ -201,6 +207,7 @@ public sealed class Telemetry
                         WidthMHz = null,
                         RxMbps = null,
                         TxMbps = null,
+                        RadioMetrics = null,
                         RadioWidthOnly = false
                     };
                 }
@@ -275,10 +282,31 @@ public sealed class Telemetry
                 if (fields[1] == "RX:") current.Rx = mbps;
                 else current.Tx = mbps;
             }
-            int generation = value.Contains("HE-MCS") ? 6 : value.Contains("VHT-MCS") ? 5 :
-                Regex.IsMatch(value, @"\b(?:HT-)?MCS\s+\d") ? 4 : 0;
+            var modulation = Regex.Match(value, @"(?<![\w-])(?:(EHT|HE|VHT|HT)-)?MCS\s+(\d+)\b");
+            int generation = modulation.Success ? modulation.Groups[1].Value switch
+            {
+                "EHT" => 7, "HE" => 6, "VHT" => 5, _ => 4
+            } : 0;
             current.Generation = Math.Max(current.Generation, generation);
-            var width = Regex.Match(value, @"\b(20|40|80|160)\s*MHz\b");
+            int mcsLimit = generation switch { 7 => 15, 6 => 11, 5 => 9, _ => 76 };
+            int? mcs = int.TryParse(modulation.Groups[2].Value, out int index) && index >= 0 && index <= mcsLimit
+                ? index : null;
+            var streams = Regex.Match(value, @"(?<![\w-])(?:(?:EHT|HE|VHT|HT)-)?NSS\s+(\d+)\b");
+            int? nss = int.TryParse(streams.Groups[1].Value, out int streamCount) && streamCount is >= 1 and <= 16
+                ? streamCount : null;
+            if (fields[1] == "RX:")
+            {
+                current.RxMcs = mcs;
+                current.RxStreams = nss;
+            }
+            else
+            {
+                current.TxMcs = mcs;
+                current.TxStreams = nss;
+                current.TxRetries = OptionalCounter(value, @"\bretries:\s*(\d+)\b");
+                current.TxFailed = OptionalCounter(value, @"\bfailed:\s*(\d+)\b");
+            }
+            var width = Regex.Match(value, @"\b(20|40|80|160|320)\s*MHz\b");
             if (width.Success) current.StationWidth = Math.Max(current.StationWidth ?? 0, int.Parse(width.Groups[1].Value));
             return;
         }
@@ -289,10 +317,18 @@ public sealed class Telemetry
         station.Band=iface.StartsWith("rax",StringComparison.Ordinal)?"5":"2.4";
         station.Radio=radios.GetValueOrDefault(iface);
         station.Signal=fields.Length>=4 && fields[3]=="dBm" && int.TryParse(fields[2],out int dbm) && dbm is <0 and >=-127 ? fields[2] : null;
+        station.Noise = fields.Length >= 7 && fields[4] == "/" && fields[6] == "dBm" &&
+            int.TryParse(fields[5], out int noise) && noise is >= -140 and < 0 ? noise : null;
+        station.RxMcs = station.TxMcs = station.RxStreams = station.TxStreams = null;
+        station.TxRetries = station.TxFailed = null;
         station.Rx=station.Tx=null;
         station.Generation=0;
         station.StationWidth=null;
     }
+
+    private static long? OptionalCounter(string line, string pattern) =>
+        long.TryParse(Regex.Match(line, pattern, RegexOptions.IgnoreCase).Groups[1].Value,
+            NumberStyles.None, CultureInfo.InvariantCulture, out long value) ? value : null;
 
     private static void ReadClient(
         Dictionary<string, ClientObservation> clients, string key, string value)
@@ -383,6 +419,8 @@ public sealed class Telemetry
         public int? StationWidth { get; set; }
         public double? Rx { get; set; }
         public double? Tx { get; set; }
+        public int? Noise, RxMcs, TxMcs, RxStreams, TxStreams;
+        public long? TxRetries, TxFailed;
 
         public Client ToClient()
         {
@@ -393,10 +431,16 @@ public sealed class Telemetry
                 : LeaseIp is not null ? "Только DHCP"
                 : "Не подтверждён";
 
+            int? snr = Noise is int floor && int.TryParse(Signal, out int dbm) && dbm >= floor ? dbm - floor : null;
             return new Client(Name ?? "—", ip ?? "—", mac, status, Band ?? "—", Signal ?? "—",
                 Generation>0 ? $"Wi-Fi {Generation}" : "—", Radio?.Channel, Radio?.Frequency,
                 StationWidth ?? Radio?.Width, Rx, Tx, StationWidth==null && Radio?.Width!=null,
-                Band is not null ? FlintAccessPoint : "—");
+                Band is not null ? FlintAccessPoint : "—")
+            {
+                RadioMetrics = Noise is null && RxMcs is null && TxMcs is null && RxStreams is null &&
+                    TxStreams is null && TxRetries is null && TxFailed is null ? null :
+                    new(Noise, snr, RxMcs, TxMcs, RxStreams, TxStreams, TxRetries, TxFailed)
+            };
         }
     }
 }

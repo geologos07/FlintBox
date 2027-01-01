@@ -75,7 +75,7 @@ internal sealed partial class JournalWindow : Window
             else StartStream();
         });
         copy = Button("Копировать", (_, _) => Copy());
-        export = Button("Экспорт на D:…", (_, _) => Export());
+        export = Button("Экспорт на ПК…", (_, _) => Export());
         Content = CreateLayout();
         timer.Tick += (_, _) => Update();
         Loaded += (_, _) => Start();

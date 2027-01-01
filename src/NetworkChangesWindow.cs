@@ -9,6 +9,27 @@ public partial class MainWindow
 {
     private bool CanEditNetwork() => session!=null && !failed && !Observation && !deviceOperation;
 
+    internal string? RevisionPlatform(Profile expected)
+    {
+        if (profile != expected || session == null || failed ||
+            (expected.VerifiedHostKey ?? expected.PinnedHostKey ?? expected.SessionHostKey) is null ||
+            !Operations.Features.SupportedPlatform) return null;
+        return RevisionWindow.PlatformIdentity("GL.iNet", Operations.Features.Board, Operations.Features.Firmware);
+    }
+
+    internal async Task<string> ApplyRevisionChange(Window owner, Profile expected, string platform, NetworkPlan plan,
+        CancellationToken token)
+    {
+        if (RevisionPlatform(expected) != platform || plan.Config.Package != "dhcp" || plan.Verify is null || plan.Raw)
+            throw new InvalidDataException("Плата, профиль или тип записи не подтверждены.");
+        return await ApplyNetworkChange(owner, plan, token, async (password, ct) =>
+        {
+            if (RevisionPlatform(expected) != platform || !CanEditNetwork())
+                throw new InvalidDataException("Сеанс изменился до сохранения.");
+            await Router.CheckRevisionDns(expected, password, plan, ct);
+        });
+    }
+
     private NetworkSettingsDialog CreateNetworkDialog(string heading)
     {
         return new(heading,async (package,ct)=>{
@@ -57,6 +78,13 @@ public partial class MainWindow
         {
             string ticket = Guid.NewGuid().ToString("N");
             string status;
+            string platform = RevisionPlatform(original) ?? throw new InvalidDataException("Плата или ключ SSH не подтверждены.");
+            await RevisionWindow.CaptureBeforeChangeAsync(auth, network, token, platform);
+            await RevisionWindow.CaptureBeforeChangeAsync(auth, dhcp, token, platform);
+            await RevisionWindow.CaptureBeforeChangeAsync(auth, firewall, token, platform);
+            token.ThrowIfCancellationRequested();
+            if (profile != original || failed || Observation || LocalObservation.BlockReason() is not null)
+                throw new InvalidOperationException("Состояние сеанса изменилось при сохранении снимка LAN.");
             try { status = await operations.StartLanChange(password, request, ticket, token); }
             catch (Exception ex) when (LanConnectionInterrupted(ex, token)) { status = "STARTED"; }
             if (status != "STARTED") return Router.NetworkStatusText(status);
@@ -165,8 +193,13 @@ public partial class MainWindow
         catch (OperationCanceledException) when (!token.IsCancellationRequested) { return status; }
     }
 
-    private async Task<string> ApplyNetworkChange(Window owner,NetworkPlan plan,CancellationToken token)
+    private Task<string> ApplyNetworkChange(Window owner,NetworkPlan plan,CancellationToken token) =>
+        ApplyNetworkChange(owner, plan, token, null);
+
+    private async Task<string> ApplyNetworkChange(Window owner, NetworkPlan plan, CancellationToken token,
+        Func<string?, CancellationToken, Task>? check)
     {
+
         if (LocalObservation.BlockReason() is string block) throw new InvalidOperationException(block);
         if (!CanEditNetwork()) throw new InvalidOperationException("Нужны рабочее подключение и завершённое наблюдение.");
         if (MessageBox.Show(owner,$"{plan.Description}\n\nИзменение может временно нарушить связь. Без подтверждения через 60 секунд запустится откат. До его завершения не перезагружайте роутер и не отключайте питание. Подтвердите, что активные эксперименты завершены.",
@@ -177,6 +210,16 @@ public partial class MainWindow
         if (LocalObservation.BlockReason() is string reason) throw new InvalidOperationException(reason);
         string ticket=Guid.NewGuid().ToString("N");
         string status;
+        if (!plan.Raw && RevisionWindow.SupportsPackage(plan.Config.Package))
+        {
+            var ownerProfile = profile;
+            string platform = RevisionPlatform(ownerProfile) ?? throw new InvalidDataException("Плата или ключ SSH не подтверждены.");
+            await RevisionWindow.CaptureBeforeChangeAsync(ownerProfile, plan.Config, token, platform);
+            token.ThrowIfCancellationRequested();
+            if (profile != ownerProfile || !CanEditNetwork() || LocalObservation.BlockReason() is not null)
+                throw new InvalidOperationException("Состояние сеанса изменилось при сохранении снимка.");
+        }
+        if (check is not null) await check(password, token);
         try { status=await Operations.StartChange(password,plan,ticket,token); }
         catch (IOException) { status="STARTED"; }
         catch (OperationCanceledException) when (!token.IsCancellationRequested) { status="STARTED"; }
@@ -202,11 +245,11 @@ public partial class MainWindow
             {
                 verified = await Operations.ReadConfig(password, plan.Config.Package, token);
                 if (!verify(verified))
-                    return "Имя или тип на Flint не совпали с выбранными. Подтверждение не отправлено. Дождитесь отката.";
+                    return "Повторное чтение выявило отличия от плана. Подтверждение не отправлено. Дождитесь отката.";
             }
             catch (Exception ex) when (ex is IOException or InvalidOperationException or InvalidDataException or OperationCanceledException)
             {
-                return "Не удалось сверить настройку клиента на Flint. Подтверждение не отправлено. Дождитесь отката.";
+                return "Не удалось сверить новое состояние. Подтверждение не отправлено. Дождитесь отката.";
             }
         }
         if (MessageBox.Show(owner,"SSH снова доступен. Проверьте нужные службы и только затем сохраните изменение. Если закрыть это окно или не ответить вовремя, роутер вернёт исходные настройки.",
@@ -214,7 +257,18 @@ public partial class MainWindow
             return "Операция оставлена без подтверждения. Роутер вернёт прежние настройки по таймеру.";
         if (!CanEditNetwork() || LocalObservation.BlockReason()!=null)
             return "Состояние изменилось. Подтверждение не отправлено. Дождитесь отката.";
+        if (check is not null && verified is not null)
+        {
+            try
+            {
+                var reread = await Operations.ReadConfig(password, plan.Config.Package, token);
+                if (reread.Digest != verified.Digest || plan.Verify?.Invoke(reread) != true) return "Настройки изменились. Дождитесь отката.";
+            }
+            catch (Exception ex) when (ex is IOException or InvalidOperationException or InvalidDataException or OperationCanceledException)
+            { return "Проверка перед подтверждением не удалась. Дождитесь отката."; }
+        }
         status=await Operations.ChangeStatus(password,ticket,true,token);
+
         if(status=="CONFIRMED" && !token.IsCancellationRequested)
         {
             if (verified != null && owner is NetworkSettingsDialog dialog) dialog.Confirmed?.Invoke(verified);
@@ -329,3 +383,32 @@ internal sealed class NetworkSettingsDialog : Window
         Button(caption,async ct=> ShowMessage(await Apply(this,plan(),ct)));
 }
 
+
+public sealed partial class Router
+{
+    internal static async Task CheckRevisionDns(Profile target, string? password, NetworkPlan plan, CancellationToken token)
+    {
+        if (!System.Text.RegularExpressions.Regex.IsMatch(plan.Batch,
+                @"\Aset dhcp\.(?:[A-Za-z0-9_]{1,128}|@dnsmasq\[[0-9]{1,6}\])\.(?:local_ttl|domainneeded)='[0-9]{1,5}'\n\z") ||
+            !System.Text.RegularExpressions.Regex.IsMatch(plan.Config.Digest, @"\A[a-f0-9]{64}\z"))
+            throw new InvalidDataException("Поле недоступно для восстановления.");
+        const string verify = """
+            supported || result PLATFORM
+            src=/etc/config/dhcp
+            safe_file "$src" && [ "$(digest "$src")" = "$expected" ] || result STALE
+            [ -z "$(uci -q changes dhcp)" ] || result CONFLICT
+            running=$(timeout -k 1 4 ubus call service list '{"name":"dnsmasq"}' | jsonfilter -e '@.dnsmasq.instances[*].running') || result UNSUPPORTED
+            [ "$running" = true ] || result UNSUPPORTED
+            records=$(uci -q export dhcp) || result SCHEMA
+            printf '%s\n' "$records" | awk '
+                $1=="config" {active=($2=="dnsmasq"); if(active)n++}
+                active && $1=="list" && ($2=="domainneeded" || $2=="local_ttl") {bad=1}
+                END{exit bad || n!=1}' || result SCHEMA
+            [ "$(digest "$src")" = "$expected" ] || result STALE
+            result OK
+            """;
+        var result = await RunNetworkScript(target, password, NetworkChangesScripts.Common +
+            $"\nexpected='{plan.Config.Digest}'\n" + verify, token);
+        if (result != "FBX_NET OK") throw new InvalidDataException("Не подтверждён скалярный параметр запущенного dnsmasq.");
+    }
+}

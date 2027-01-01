@@ -14,18 +14,28 @@ internal sealed class OpenWrtSession : IDisposable
     readonly Func<string, CancellationToken, Task<string>> run;
     readonly Action close;
     readonly Func<string?> observation;
+    readonly Func<NetworkConfig, CancellationToken, Task>? capture;
+    readonly string? board;
+    readonly Profile? profile;
+    readonly string? revisionPlatform;
     readonly string? restriction;
     OpenWrtPage? current;
     bool closed;
     int busy;
 
     internal OpenWrtSession(Func<string, CancellationToken, Task<string>> run, Action dispose,
-        string? restriction = null, Func<string?>? observe = null)
+        string? restriction = null, Func<string?>? observe = null,
+        Func<NetworkConfig, CancellationToken, Task>? capture = null, string? board = null,
+        Profile? profile = null, string? revisionPlatform = null)
     {
         this.run = run;
         close = dispose;
         this.restriction = restriction;
         observation = observe ?? (() => LocalObservation.BlockReason());
+        this.capture = capture;
+        this.board = board;
+        this.profile = profile;
+        this.revisionPlatform = revisionPlatform;
     }
 
     public void Dispose()
@@ -46,11 +56,12 @@ internal sealed class OpenWrtSession : IDisposable
         _ => throw new InvalidDataException("Неизвестный раздел OpenWrt.")
     };
 
-    static string Header(string group)
+    static string Header(string group, string? board = null)
     {
         var (package, kind) = Map(group);
         return NetworkChangesScripts.Common + "\n" + Router.OpenWrtGuard +
-            $"\npackage='{package}'\nkind='{kind}'\n";
+            $"\npackage='{package}'\nkind='{kind}'\n" +
+            (board is null ? "" : $"ow_board={NetworkInput.Quote(board)}\n");
     }
 
     void Enter()
@@ -78,7 +89,7 @@ internal sealed class OpenWrtSession : IDisposable
         token.ThrowIfCancellationRequested();
         if (restriction != null) return new(null, [], restriction);
         var (package, _) = Map(group);
-        var response = await run(Header(group) + "ow_read\n", token);
+        var response = await run(Header(group, board) + "ow_read\n", token);
         if (response is "FBX_NET STALE" or "FBX_NET CONFLICT")
             return new(null, [], "Есть несохранённые или параллельные изменения UCI. Обновите данные позже.");
         if (response == "FBX_NET SCHEMA")
@@ -88,19 +99,20 @@ internal sealed class OpenWrtSession : IDisposable
             return new(null, [], "Не подтверждены методы ubus, права или служба выбранного раздела.");
         NetworkConfig config = Router.ParseNetworkConfig(package, response[(end + 1)..]);
         var fields = OpenWrtSettings.Fields(config).Where(f => f.Group == group).ToArray();
-        string? block = fields.Length == 0 ? "Совместимых параметров в разделе нет."
+        string? block = !fields.Any(field => field.Writable) ? "В разделе доступны только сведения для чтения."
             : response[..end] != "access ready" ? "Недоступны средства безопасного применения и отката."
+            : profile != null && revisionPlatform == null ? "Для записи требуются идентификатор платы и версия прошивки."
             : observation();
         return new(config, fields, block);
     }
 
     static string Encode(string data) => Convert.ToBase64String(Encoding.UTF8.GetBytes(data));
 
-    internal static string Prepare(OpenWrtField field, string input, NetworkConfig config, string ticket)
+    internal static string Prepare(OpenWrtField field, string input, NetworkConfig config, string ticket, string? board = null)
     {
         if (!Regex.IsMatch(ticket, @"\A[a-f0-9]{32}\z")) throw new InvalidDataException();
         var plan = OpenWrtSettings.Plan(config, field, input);
-        var header = Header(field.Group) +
+        var header = Header(field.Group, board) +
             $"ow_path='{config.Package}.{NetworkInput.Section(field.Section)}.{NetworkInput.Name(field.Option)}'\n" +
             $"ow_value='{Encode(OpenWrtSettings.Target(field, input))}'\n";
         string worker = Encode((header + NetworkChangesScripts.Worker + "\n").Replace("\r", ""));
@@ -131,6 +143,13 @@ internal sealed class OpenWrtSession : IDisposable
             var fresh = await Snapshot(field.Group, token);
             if (fresh.Block != null || fresh.Config?.Digest != config.Digest || !fresh.Fields.Contains(field) || observation() != null)
                 throw new InvalidDataException("Условия изменились. Применение отменено до записи. Обновите раздел.");
+            if (capture is not null)
+            {
+                try { await capture(fresh.Config!, token); }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.ComponentModel.Win32Exception)
+                { throw new InvalidDataException("Не удалось сохранить защищённую версию. Запись заблокирована."); }
+                if (closed || observation() != null) throw new InvalidDataException("Условия изменились после сохранения версии.");
+            }
             string ticket = Guid.NewGuid().ToString("N");
             Task<string> Command(string operation) => run(NetworkChangesScripts.Common +
                 $"\nticket='{ticket}'\noperation='{operation}'\n" + NetworkChangesScripts.Finish, token);
@@ -145,7 +164,7 @@ internal sealed class OpenWrtSession : IDisposable
                 }
                 return state;
             }
-            var script = Prepare(field, input, fresh.Config, ticket);
+            var script = Prepare(field, input, fresh.Config, ticket, board);
             token.ThrowIfCancellationRequested();
             started = true;
             var state = await Wait(Status(await run(script, token)), false);
@@ -214,6 +233,34 @@ internal sealed class OpenWrtSession : IDisposable
         }
         finally { Volatile.Write(ref busy, 0); }
     }
+
+    internal void ShowDnsRevisions(System.Windows.Window owner)
+    {
+        if (profile is null) return;
+        OpenWrtPage? latest = null;
+        var window = new RevisionWindow(profile, async (_, token) =>
+        {
+            latest = await ReadAsync("DNS", token);
+            return latest.Config ?? throw new InvalidDataException();
+        }, () => revisionPlatform, async (dialog, plan, token) =>
+        {
+            var page = latest ?? throw new InvalidDataException();
+            var match = Regex.Match(plan.Batch,
+                @"\Aset dhcp\.([A-Za-z0-9_]{1,128}|@dnsmasq\[[0-9]{1,6}\])\.(domainneeded|local_ttl|cachesize)='([0-9]{1,5})'\n\z");
+            if (!match.Success || page.Config?.Digest != plan.Config.Digest || page.Block != null)
+                throw new InvalidDataException("Снимок устарел или запись недоступна.");
+            var field = page.Fields.Single(item => item.Section == match.Groups[1].Value && item.Option == match.Groups[2].Value);
+            bool Ask(string text) => System.Windows.MessageBox.Show(dialog, text, "Возврат поля DNS",
+                System.Windows.MessageBoxButton.YesNo, System.Windows.MessageBoxImage.Warning,
+                System.Windows.MessageBoxResult.No) == System.Windows.MessageBoxResult.Yes;
+            if (!Ask(plan.Description + "\nПрименить с автоматическим откатом при отсутствии подтверждения?"))
+                return "Возврат отменён.";
+            return await ApplyAsync(page, field, match.Groups[3].Value, true, (remaining, ct) => Task.FromResult(
+                !ct.IsCancellationRequested && Ask($"Проверьте DNS. Сохранить результат в оставшиеся {Math.Floor(remaining.TotalSeconds)} с?") &&
+                !ct.IsCancellationRequested), token);
+        }, onlyPackage: "dhcp") { Owner = owner };
+        window.ShowDialog();
+    }
 }
 
 public sealed partial class Router
@@ -244,8 +291,11 @@ public sealed partial class Router
         // The isolated SSH fixture stores its keys and observation logs under the same test root.
         Func<string?>? observe = profile.Address == "127.0.0.1" && LanHostPin.LoopbackDirectory is { } lab
             ? () => LocalObservation.BlockReason(lab) : null;
+        var identity = RevisionWindow.PlatformIdentity(sample.Family, sample.Board, sample.Firmware);
         return (new OpenWrtSession((script, ct) => connection.RunStandard(sample, script, ct),
-            connection.Dispose, restriction, observe), sample);
+            connection.Dispose, restriction, observe,
+            (config, ct) => RevisionWindow.CaptureBeforeChangeAsync(profile, config, ct, identity),
+            identity is null ? null : sample.Board, profile, identity), sample);
     }
 
     async Task<string> RunStandard(PlatformSample first, string script, CancellationToken token)

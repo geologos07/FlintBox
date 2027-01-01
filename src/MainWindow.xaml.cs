@@ -38,6 +38,7 @@ public partial class MainWindow : Window
     {
         if(Environment.GetEnvironmentVariable(AskPass.Variable) is string pipe)return AskPass.Reply(pipe,args);
         CultureInfo.CurrentCulture=CultureInfo.GetCultureInfo("ru-RU");
+        if (UpdateCenter.RunSwitch(args)) return Environment.ExitCode;
         var app=new Application();
         FlintAppearance.Install(app);
         if (args is ["--verify-offline"]) return VerifyOffline();
@@ -136,7 +137,11 @@ public partial class MainWindow : Window
             }
             catch(Exception e){Console.Error.WriteLine(e.ToString()); return 1;}
         }
-        return app.Run(new LoginWindow(allowAuto: args is not ["--no-auto"]));
+        UiLanguage.Install();
+        UpdateCenter.StartAutomatic(app);
+        int code=app.Run(new LoginWindow(allowAuto: !args.Contains("--no-auto")));
+        UpdateCenter.FinishAutomatic(code);
+        return code;
     }
 
     private static int VerifyOffline()
@@ -150,6 +155,9 @@ public partial class MainWindow : Window
         OpenWrtSettings.CheckOffline();
         OpenWrtChecks.CheckOffline();
         OpenWrtWindow.CheckOffline();
+        // The helper has already verified the full inventory. Avoid a second backup,
+        // performance benchmarks and test-only stress workloads during real installation.
+        if (!UpdateCenter.IsSwitchProbe) CheckWorkspace();
         Console.WriteLine("PASS OpenWrt settings and WPF approval flow");
         Console.WriteLine("PASS platform selection, transport and basic dashboard");
         LoginWindow.CheckOffline();
@@ -184,6 +192,18 @@ public partial class MainWindow : Window
         var window = new MainWindow(Profile.Default,(DeviceMonitor?)null,parser,sample);
         if (window.OptionalPoint.IsExpanded || window.ApByPassword.IsChecked != true ||
             window.ApIp.Text.Length != 0 || window.ApLogin.Text.Length != 0) return 85;
+        if (UpdateCenter.IsSwitchProbe)
+        {
+            try
+            {
+                var view = (FrameworkElement)window.Content;
+                var area = new Size(1280, 800);
+                view.Measure(area);
+                view.Arrange(new Rect(area));
+                return view.ActualWidth > 0 && view.ActualHeight > 0 ? 0 : 33;
+            }
+            finally { window.Close(); }
+        }
         DesktopNotification.CheckOffline();
         window.CheckStorageOffline();
         AdminBackup.CheckOffline();
@@ -295,7 +315,8 @@ public partial class MainWindow : Window
         ClientCols(Summary);
         Summary.SelectedValuePath="Value.Mac";
         Closing += (_,e) => { if (deviceOperation) e.Cancel=true; };
-        InitActivity(); InitDashboard(); InitStorage(); InitPoint(); Navigate(0); Display(initial);
+        UpdateCenter.Track(this,UpdateNotice,()=>deviceOperation);
+        InitActivity(); InitDashboard(); InitStorage(); InitPoint(); InitWorkspace(); Navigate(0); Display(initial);
         timer.Interval=TimeSpan.FromSeconds(profile.Seconds);
         timer.Tick+=async (_,_)=>await Poll();
         Loaded+=(_,_)=>timer.Start();
@@ -436,6 +457,7 @@ public partial class MainWindow : Window
         Speed.Text=$"↓ {Rate(wan?.Rx)}     ↑ {Rate(wan?.Tx)}";
         Period.Text=$"{wan?.Name??"Нет WAN"}    ·    {samples.Count} из 60 замеров";
         RenderClients();
+        StoreTrend(d);
         PollDashboard();
         if(Facts.Children.Count==0) SetupTools();
         DisplayUnits(d);UpdateMemoryCard(cards[1].Value,cards[1].Detail);if(session!=null && IsLoaded)PollMemory();
@@ -534,6 +556,7 @@ public partial class MainWindow : Window
         catch(Exception ex)
         {
             if(lifetime.IsCancellationRequested)return;
+            StoreTrend(null);
             if (ex is PlatformRejected)
             {
                 session.Dispose();
@@ -578,6 +601,7 @@ public partial class MainWindow : Window
     async void Toggle(object sender,RoutedEventArgs e)
     {
         paused=!paused;
+        if(paused)StoreTrend(null);
         SetStatus();
         ObserveTopology();
         if (paused)

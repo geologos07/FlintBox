@@ -160,15 +160,13 @@ public sealed record Profiles(List<Profile> Items, int Selected, bool Auto)
         {
             if (!OperatingSystem.IsWindows()) throw new PlatformNotSupportedException();
             using var identity = System.Security.Principal.WindowsIdentity.GetCurrent();
-            return Path.Combine(@"D:\FlintBox\Public\Profiles", identity.User?.Value
+            return Path.Combine(LocalData.Child("Profiles"), identity.User?.Value
                 ?? throw new IOException("Не удалось определить пользователя Windows."));
         }
     }
     public static Profiles Load(string? directory = null)
     {
         var root = directory ?? DirectoryPath;
-        if (directory == null && !Directory.Exists(@"D:\"))
-            throw new IOException("Диск D: с профилями FlintBox недоступен.");
         var path = Path.Combine(root, "profiles.json");
 
         try

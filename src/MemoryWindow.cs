@@ -91,7 +91,7 @@ public partial class MainWindow
                     reportedOom.UnionWith(memorySeries.SelectMany(s=>s.Oom).Select(x=>x.Key));
                 }
                 catch(Exception error) when(error is IOException or UnauthorizedAccessException or System.Text.Json.JsonException)
-                { memoryStorageError="История на D: недоступна. Текущие показатели продолжают обновляться."; }
+                { memoryStorageError="История на ПК недоступна. Текущие показатели продолжают обновляться."; }
             }
             if(lifetime.IsCancellationRequested || paused || failed || deviceOperation) return;
             var sample=await Operations.ReadMemory(password,memorySample,lifetime.Token);
@@ -111,7 +111,7 @@ public partial class MainWindow
                 memoryStorageError=null;
             }
             catch(Exception error) when(error is IOException or UnauthorizedAccessException or System.Text.Json.JsonException)
-            { memoryStorageError="История на D: недоступна. Текущие показатели продолжают обновляться."; }
+            { memoryStorageError="История на ПК недоступна. Текущие показатели продолжают обновляться."; }
         }
         catch(OperationCanceledException) when(lifetime.IsCancellationRequested){}
         catch { memoryError="Подробный опрос не завершён. Показан последний сохранённый снимок."; }
@@ -154,7 +154,7 @@ public partial class MainWindow
         }
         catch(Exception error) when(error is IOException or UnauthorizedAccessException or OperationCanceledException)
         {
-            return "Не удалось сохранить пороги на D:.";
+            return "Не удалось сохранить пороги на ПК.";
         }
     }
 }

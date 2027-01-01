@@ -2,6 +2,7 @@
 # Only the explicit, platform-pinned standard OpenWrt session loads this adapter.
 supported(){
     [ "$(id -u)" = 0 ] && [ "$(uname -s)" = Linux ] &&
+    { [ -z "${ow_board:-}" ] || { safe_file /tmp/sysinfo/board_name && [ "$(cat /tmp/sysinfo/board_name)" = "$ow_board" ]; }; } &&
     [ ! -e /etc/glversion ] && [ ! -L /etc/glversion ] &&
     { grep -Eiq "^DISTRIB_ID=['\"]?OpenWrt['\"]?$" /etc/openwrt_release 2>/dev/null ||
       grep -Eiq "^ID=['\"]?openwrt['\"]?$" /etc/os-release 2>/dev/null; }
@@ -38,19 +39,20 @@ ow_contract(){
     esac
 }
 ow_live(){
-    local key="$1" iface data dev id
+    local key="$1" iface data dev id proto
     case "$kind" in
         interface|dhcp)
             if [ "$kind" = interface ]; then
                 iface=${key#network.}
-                [ "$(uci -q get "$key.proto")" = dhcp ] || return 1
+                proto=$(uci -q get "$key.proto") || return 1
+                case "$iface:$proto" in lan:static|*:dhcp) ;; *) return 1 ;; esac
             else
                 iface=$(uci -q get "$key.interface") || return 1
             fi
             case "$iface" in ''|*[!a-zA-Z0-9_]*) return 1 ;; esac
             data=$(timeout -k 1 3 ubus call "network.interface.$iface" status) &&
                 [ "$(printf '%s\n' "$data" | jsonfilter -e '@.up')" = true ] || return 1
-            [ "$kind" != interface ] || [ "$(printf '%s\n' "$data" | jsonfilter -e '@.proto')" = dhcp ] ;;
+            [ "$kind" != interface ] || [ "$(printf '%s\n' "$data" | jsonfilter -e '@.proto')" = "$proto" ] ;;
         wifi-iface)
             [ "$(uci -q get "$key.mode")" = ap ] && dev=$(uci -q get "$key.device") || return 1
             case "$dev" in ''|*[!a-zA-Z0-9_]*) return 1 ;; esac
@@ -100,22 +102,40 @@ ow_scalar(){
     # A single-element UCI list is indistinguishable from a scalar in "show".
     exported=$(uci -q export "$package") || return 1
     case "$kind" in
-        interface) options='proto|metric|device|ifname' ;;
+        interface)
+            options='proto|metric|device|ifname'
+            if printf '%s\n' "$exported" | awk '$1=="config" {active=($2=="interface" && $3=="\047lan\047")}
+                active && $1=="list" && $2=="ipaddr" {exit 1}'; then
+                options="$options|ipaddr"
+            fi ;;
         dhcp) options='interface|start|limit|ignore|dynamicdhcp|dhcpv4|leasetime' ;;
-        dnsmasq) options='domainneeded|local_ttl' ;;
+        dnsmasq) options='domainneeded|local_ttl|cachesize|rebind_protection' ;;
         wifi-iface) options='device|mode|ssid|hidden|disabled' ;;
         host) options='name|mac|ip' ;;
     esac
     printf '%s\n' "$exported" | awk -v t="$kind" -v opts="$options" '
         $1=="config" {active=($2==t)}
-        active && $1=="list" && $2 ~ ("^(" opts ")$") {exit 1}' || return 1
+        $1=="config" {radio=(t=="wifi-iface" && $2=="wifi-device")}
+        $1=="list" && ((active && $2 ~ ("^(" opts ")$")) || (radio && $2=="channel")) {exit 1}' || return 1
 }
 ow_guard(){
+    local cache
     case "$kind:${ow_path##*.}" in
-        interface:metric|dhcp:leasetime|dnsmasq:local_ttl|dnsmasq:domainneeded|wifi-iface:ssid|wifi-iface:hidden|host:name) ;;
+        interface:metric|dhcp:leasetime|dnsmasq:local_ttl|dnsmasq:domainneeded|dnsmasq:cachesize|dnsmasq:rebind_protection|wifi-iface:ssid|wifi-iface:hidden|host:name) ;;
         *) return 1 ;;
     esac
-    [ "$(uci -q get "${ow_path%.*}")" = "$kind" ] && ow_contract && ow_clean && ow_scalar && ow_writable && ow_live "${ow_path%.*}"
+    [ "$(uci -q get "${ow_path%.*}")" = "$kind" ] && ow_contract && ow_clean && ow_scalar && ow_writable && ow_live "${ow_path%.*}" || return 1
+    case "$kind:${ow_path##*.}" in
+        interface:metric)
+            [ "$(uci -q get "${ow_path%.*}.proto")" = dhcp ] ;;
+        dnsmasq:rebind_protection)
+            [ "${ow_value:-}" = 'MQ==' ] || return 1
+            case "$(uci -q get "$ow_path")" in 0|1) ;; *) return 1 ;; esac ;;
+        dnsmasq:cachesize)
+            cache=$(uci -q get "$ow_path") || return 1
+            case "$cache" in ''|*[!0-9]*) return 1 ;; esac
+            [ "${#cache}" -le 5 ] && [ "$cache" -le 10000 ] ;;
+    esac
 }
 ow_verify(){
     local actual
@@ -154,7 +174,10 @@ FBX_LIVE
                 typ=substr($0,eq+1)
                 if(typ==t && live!="" && !index(live," " p key " ")) typ=""
                 if(typ==t || (t=="wifi-iface" && typ=="wifi-device")) print
-            } else if(n==2 && section==k[1] && typ==t && k[2] ~ ("^(" opts ")$")) print
+            } else if(n==2 && section==k[1]) {
+                if(typ==t && k[2] ~ ("^(" opts ")$") && (t!="interface" || k[2]!="ipaddr" || section=="lan")) print
+                if(t=="wifi-iface" && typ=="wifi-device" && k[2]=="channel") print
+            }
         }') || result SCHEMA
     ow_clean && [ "$prior" = "$(digest "$src")" ] || result STALE
     [ -n "$selected" ] || result SCHEMA

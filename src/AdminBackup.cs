@@ -49,12 +49,12 @@ internal static class AdminBackup
     internal static string SafeDestination(string path)
     {
         path = Path.GetFullPath(path);
-        if (!path.StartsWith(@"D:\", StringComparison.OrdinalIgnoreCase))
-            throw new IOException("Сохраняйте файлы FlintBox на диске D:.");
+        if (!LocalData.OnDisk(path))
+            throw new IOException("Сохраняйте файлы FlintBox на локальном диске.");
         for (string? item = path; item is not null; item = Path.GetDirectoryName(item))
         {
             if (Path.Exists(item) && (File.GetAttributes(item) & FileAttributes.ReparsePoint) != 0)
-                throw new IOException("Выберите обычный каталог на диске D:.");
+                throw new IOException("Выберите обычный каталог на локальном диске.");
         }
         return path;
     }

@@ -10,7 +10,9 @@ internal sealed record OpenWrtField(string Group, string Label, string Section, 
     string Current, string Hint, string Risk)
 {
     internal string Digest { get; init; } = "";
+    internal bool Writable { get; init; } = true;
     public string TargetLabel { get; init; } = Section;
+    public string Access => Writable ? "Запись по допуску" : "Только чтение";
 }
 
 internal static class OpenWrtSettings
@@ -31,6 +33,11 @@ internal static class OpenWrtSettings
             case "network":
                 foreach (string section in ValidSections(config, "interface"))
                 {
+                    if (section == "lan" && config.Get(section, "proto") == "static")
+                    {
+                        Add("Сеть", "IPv4 LAN", section, "ipaddr", "Текущий настроенный адрес LAN.", "", writable: false);
+                        continue;
+                    }
                     if (section is "lan" or "loopback" || config.Get(section, "proto") != "dhcp" ||
                         config.Get(section, "device") == "lo" || config.Get(section, "ifname") == "lo") continue;
                     Add("Сеть", "Метрика маршрута IPv4", section, "metric", "Целое от 0 до 65535.", NetworkRisk, optional: true);
@@ -60,6 +67,10 @@ internal static class OpenWrtSettings
                     Add("DNS", "TTL локальных записей", dns[0], "local_ttl", "Секунды от 0 до 86400.", DnsRisk, optional: true);
                     Add("DNS", "Требовать домен", dns[0], "domainneeded",
                         "1 — не пересылать запросы без домена, 0 — пересылать.", DnsRisk, optional: true);
+                    Add("DNS", "Размер кэша DNS", dns[0], "cachesize",
+                        "Число записей от 0 до 10000. 0 — отключить кэш.", DnsRisk);
+                    Add("DNS", "Защита от DNS rebinding", dns[0], "rebind_protection",
+                        "1 — включить защиту.", DnsRisk, writable: config.Get(dns[0], "rebind_protection") == "0");
                 }
 
                 string[] hosts = config.Sections("host").ToArray();
@@ -72,6 +83,7 @@ internal static class OpenWrtSettings
                 }
                 break;
             case "wireless":
+                var activeRadios = new HashSet<string>(StringComparer.Ordinal);
                 foreach (string section in ValidSections(config, "wifi-iface"))
                 {
                     string? device = config.Get(section, "device");
@@ -79,14 +91,19 @@ internal static class OpenWrtSettings
                         config.Get(section, "mode") != "ap" || !IsName(device) || config.Values.GetValueOrDefault(device!) != "wifi-device" ||
                         Canonical("ssid", config.Get(section, "ssid")) is null)
                         continue;
+                    activeRadios.Add(device!);
                     Add("Wi-Fi", "Имя сети (SSID)", section, "ssid", "От 1 до 32 байт в UTF-8.", WifiRisk);
                     Add("Wi-Fi", "Скрывать имя сети", section, "hidden", "1 — скрывать, 0 — показывать.", WifiRisk, optional: true);
                 }
+                foreach (string radio in activeRadios.Order(StringComparer.Ordinal))
+                    Add("Wi-Fi", "Настроенный канал", radio, "channel", "Номер канала или автоматический выбор. Фактический канал может отличаться.",
+                        "", writable: false);
                 break;
         }
         return fields;
 
-        void Add(string group, string label, string section, string option, string hint, string risk, bool optional = false)
+        void Add(string group, string label, string section, string option, string hint, string risk,
+            bool optional = false, bool writable = true)
         {
             string? current = config.Get(section, option);
             if (current is null ? optional : Canonical(option, current) is not null)
@@ -95,21 +112,22 @@ internal static class OpenWrtSettings
                 {
                     "Клиенты" => $"{config.Get(section, "ip")} · {config.Get(section, "mac")}",
                     "DHCP" => $"{config.Get(section, "interface")} · {section}",
-                    "Wi-Fi" => $"{config.Get(section, "device")} · {section}",
+                    "Wi-Fi" when writable => $"{config.Get(section, "device")} · {section}",
                     _ => section
                 };
                 fields.Add(new(group, label, section, option, current ?? "", hint, risk)
-                    { Digest = config.Digest, TargetLabel = target });
+                    { Digest = config.Digest, TargetLabel = target, Writable = writable });
             }
         }
     }
 
     internal static NetworkPlan Plan(NetworkConfig config, OpenWrtField field, string input)
     {
-        if (!Fields(config).Contains(field))
+        if (!field.Writable || !Fields(config).Contains(field))
             throw new InvalidDataException("Параметр отсутствует, недоступен или изменился. Обновите снимок.");
 
         string value = Target(field, input);
+        if (field.Option == "rebind_protection" && value != "1") throw new InvalidDataException(field.Hint);
         var comparison = field.Option == "name" ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
         if (string.Equals(Canonical(field.Option, field.Current), value, comparison))
             throw new InvalidDataException("Это значение уже установлено.");
@@ -174,7 +192,11 @@ internal static class OpenWrtSettings
         {
             "metric" => Number(value, 0, 65535),
             "local_ttl" => Number(value, 0, 86400),
-            "domainneeded" or "hidden" => value is "0" or "1" ? value : null,
+            "cachesize" => value.Length <= 5 ? Number(value, 0, 10000) : null,
+            "channel" => value == "auto" ? value : Number(value, 1, 233),
+            "ipaddr" => System.Net.IPAddress.TryParse(value, out var ip) &&
+                ip.AddressFamily == System.Net.Sockets.AddressFamily.InterNetwork && ip.ToString() == value ? value : null,
+            "domainneeded" or "hidden" or "rebind_protection" => value is "0" or "1" ? value : null,
             "leasetime" => LeaseTime(value),
             "ssid" => IsSsid(value) ? value : null,
             "name" => Regex.IsMatch(value, @"\A[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?\z") ? value : null,
@@ -231,6 +253,10 @@ internal static class OpenWrtSettings
         Reject(network, metric with { Option = "proto" }, "dhcp");
         Reject(Updated(network, "client_uplink.device", "uplink0"), metric, "20");
         Check(Fields(Updated(network, "client_uplink.metric", "10 20")).Count == 1, "list-shaped metric");
+        var local = Fixture("network", ("lan", "interface"), ("lan.proto", "static"), ("lan.ipaddr", "192.0.2.1"));
+        var address = Fields(local).Single();
+        Check(address is { Writable: false, Option: "ipaddr" }, "active static LAN is read-only");
+        Reject(local, address, "192.0.2.2");
 
         var dhcp = Fixture("dhcp",
             ("@dhcp[0]", "dhcp"), ("@dhcp[0].interface", "sample_net"), ("@dhcp[0].start", "20"),
@@ -261,6 +287,18 @@ internal static class OpenWrtSettings
         Reject(dns, domain, "true");
         Check(Fields(Updated(dns, "@dnsmasq[1]", "dnsmasq")).Count == 0, "ambiguous DNS sections");
         Check(Fields(Updated(dns, "@dnsmasq[0].local_ttl", "60 120")).Single().Option == "domainneeded", "malformed DNS option");
+        var cached = Updated(dns, "@dnsmasq[0].cachesize", "150");
+        var cache = Field(cached, "@dnsmasq[0]", "cachesize");
+        CheckPlan(cached, cache, "0", "0");
+        CheckPlan(cached, cache, "10000", "10000");
+        foreach (string value in new[] { "0150", "10001", "-1", "150 200", "150\ncommit" }) Reject(cached, cache, value);
+        Check(Fields(Updated(dns, "@dnsmasq[0].cachesize", "150 200")).All(field => field.Option != "cachesize"), "unknown cache schema");
+        var protection = Updated(dns, "@dnsmasq[0].rebind_protection", "0");
+        var protect = Field(protection, "@dnsmasq[0]", "rebind_protection");
+        CheckPlan(protection, protect, "1", "1");
+        var protectedConfig = Updated(protection, "@dnsmasq[0].rebind_protection", "1");
+        Check(!Field(protectedConfig, "@dnsmasq[0]", "rebind_protection").Writable, "protection remains enabled");
+        Reject(protectedConfig, Field(protectedConfig, "@dnsmasq[0]", "rebind_protection"), "0");
 
         var wifi = Fixture("wireless", ("sample_radio", "wifi-device"), ("@wifi-iface[0]", "wifi-iface"),
             ("@wifi-iface[0].device", "sample_radio"), ("@wifi-iface[0].mode", "ap"), ("@wifi-iface[0].ssid", "Sample network"));
@@ -276,6 +314,12 @@ internal static class OpenWrtSettings
         Check(Fields(Updated(wifi, "@wifi-iface[0].disabled", "1")).Count == 0, "disabled AP");
         Check(Fields(Updated(wifi, "@wifi-iface[0].mode", "sta")).Count == 0, "non-AP Wi-Fi mode");
         Check(Fields(Updated(wifi, "@wifi-iface[0].device", "missing_radio")).Count == 0, "missing Wi-Fi device");
+        var channelConfig = Updated(wifi, "sample_radio.channel", "auto");
+        var channel = Field(channelConfig, "sample_radio", "channel");
+        Check(!channel.Writable && channel.Current == "auto", "configured channel is read-only");
+        Reject(channelConfig, channel, "36");
+        Reject(channelConfig, channel with { Writable = true }, "36");
+        Check(Fields(Updated(channelConfig, "sample_radio.channel", "auto 36")).All(field => field.Writable), "ambiguous configured channel");
 
         var hosts = Fixture("dhcp",
             ("@host[0]", "host"), ("@host[0].mac", "02:00:5e:10:00:01"), ("@host[0].ip", "192.0.2.10"), ("@host[0].name", "sample-a"),
@@ -302,7 +346,7 @@ internal static class OpenWrtSettings
     private static NetworkConfig Updated(NetworkConfig config, string key, string value)
     {
         var values = new Dictionary<string, string>(config.Values, StringComparer.Ordinal) { [key] = value };
-        return config with { Digest = new string('b', 64), Values = values };
+        return config with { Digest = new string(config.Digest[0] == 'b' ? 'c' : 'b', 64), Values = values };
     }
 
     private static OpenWrtField Field(NetworkConfig config, string section, string option) =>

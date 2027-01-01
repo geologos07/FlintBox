@@ -64,6 +64,7 @@
     <StackPanel x:Name="SidebarFooter" VerticalAlignment="Bottom" Margin="10,0,0,0">
      <Button Content="Отключиться" Click="Logout" Margin="0,0,0,16"/><TextBlock x:Name="Model" Text="GL.iNet Flint 2" FontWeight="SemiBold"/>
      <TextBlock x:Name="Address" Margin="0,6" Style="{StaticResource Muted}"/>
+     <Button x:Name="UpdateNotice" Visibility="Collapsed" Margin="0,6" Padding="6,4" HorizontalContentAlignment="Stretch"/>
      <TextBlock x:Name="Version" Text="FlintBox" Style="{StaticResource Muted}" Margin="0,8,0,0"/>
     </StackPanel>
    </DockPanel>
@@ -73,6 +74,7 @@
     <StackPanel><TextBlock x:Name="Heading" Text="Обзор" FontWeight="SemiBold" FontSize="28"/><TextBlock x:Name="PointState" FontSize="12" Foreground="{StaticResource Flint.Muted}"/><TextBlock x:Name="Sub" Text="Получаем состояние устройства…" Style="{StaticResource Muted}" Margin="0,4,0,0"/></StackPanel>
     <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
      <TextBlock x:Name="Connection" Text="●   Подключение" Foreground="{StaticResource Flint.Warning}" Margin="0,0,18,0"/>
+     <Button x:Name="WorkspaceButton" Content="Инструменты ▾" ToolTip="Аналитика и диагностика" Click="WorkspaceMenu" Margin="0,0,8,0" Padding="8,6"/>
      <Button x:Name="Pause" Content="Пауза" Click="Toggle" Margin="0,0,8,0"/>
      <Button x:Name="Refresh" Content="Обновить" Click="RefreshNow" Background="{StaticResource Flint.Accent}" Foreground="{StaticResource Flint.Window}" FontWeight="SemiBold"/>
     </StackPanel>

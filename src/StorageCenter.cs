@@ -228,7 +228,7 @@ public partial class MainWindow
 
     static IReadOnlyList<StorageBackup> BuildStorageBackups()
     {
-        const string root = @"D:\FlintBox\Public\Backups";
+        string root = LocalData.Child("Backups");
         const string missing = "Нет подтверждённых сведений";
         var rows = new List<StorageBackup>();
         foreach (var (category, folder) in new[] { ("Flint", "Flint"), ("MikroTik", "MikroTik") })

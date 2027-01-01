@@ -13,7 +13,7 @@ public partial class MainWindow
     bool baseline,offline,bytesMode;
     record Notice(DateTime When,string Text,bool Read);
     List<Notice> notices=[];
-    string NoticeFile=>Path.Combine(@"D:\FlintBox\Public\History",Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(Router.DeviceId(profile))))+".notifications.json");
+    string NoticeFile=>Path.Combine(LocalData.Child("History"),Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(Router.DeviceId(profile))))+".notifications.json");
     DesktopNotification? notification;
 
     void OpenAbout(object sender, RoutedEventArgs e) => new AboutWindow { Owner = this }.ShowDialog();
@@ -31,7 +31,7 @@ public partial class MainWindow
         Inbox.Content="События · "+notices.Count(n=>!n.Read);
         if(!save)return;
         try{Directory.CreateDirectory(Path.GetDirectoryName(NoticeFile)!); File.WriteAllText(NoticeFile+".tmp",JsonSerializer.Serialize(notices));File.Move(NoticeFile+".tmp",NoticeFile,true);}
-        catch{Inbox.ToolTip="История на D: недоступна";}
+        catch{Inbox.ToolTip="История на ПК недоступна";}
     }
 
     void NotifyLocal(string text){
@@ -105,6 +105,7 @@ public partial class MainWindow
     void SetupTools(){
         var tools=new WrapPanel();
         tools.Children.Add(ToolButton("Память",()=>OpenMemory(this,new())));
+        tools.Children.Add(ToolButton("Обновление FlintBox",()=>UpdateCenter.ShowFor(this)));
         tools.Children.Add(ToolButton("Накопители и копии",OpenStorage));
         tools.Children.Add(ToolButton("Топология и Mesh",OpenTopology));
         tools.Children.Add(ToolButton("Доступ и безопасность",OpenAccessAudit));

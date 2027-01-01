@@ -18,6 +18,25 @@ internal sealed class OpenWrtWindow : Window
     const string Reread = "Для следующего изменения обновите данные раздела.";
     static readonly string[] Groups = ["Сеть", "DHCP", "DNS", "Wi-Fi", "Клиенты"];
     static readonly TimeSpan ConfirmationTime = TimeSpan.FromSeconds(40);
+    static readonly Operation[] Operations =
+    [
+        new("LAN и WAN", "IPv4 действующего статического LAN, активный IPv4 uplink через DHCP и его метрика", "Метрика uplink. Адрес LAN, тип WAN и параметры подключения требуют отдельной проверки схемы.",
+            "Интерфейсы и настройки LAN/WAN.", "IP и маска LAN, профиль WAN, параметры IPv4/IPv6 в поддерживаемых схемах."),
+        new("DHCP и привязки", "Активный пул IPv4, срок аренды, уникальные привязки MAC/IPv4", "Срок аренды и имя существующей привязки. Для границ пула и смены адреса нужна проверка подсети и коллизий.",
+            "Пулы IPv4 и статические аренды.", "Границы пула и срок аренды, добавление, правка и удаление поддерживаемых привязок."),
+        new("DNS", "Скалярные параметры единственного работающего dnsmasq", "TTL локальных записей, требование домена, заданный размер кэша и включение защиты от DNS rebinding. История позволяет вернуть отдельное поле TTL, домена или кэша с откатом.",
+            "Системные серверы dnsmasq и поддерживаемые локальные имена.", "Системные серверы, параметры dnsmasq и локальные имена."),
+        new("Wi-Fi, гости и каналы", "SSID, скрытие и настроенный канал активных точек доступа", "SSID и скрытие действующей точки доступа. Канал только для чтения. Гостевая топология, пароль и радиопараметры требуют отдельных проверок.",
+            "Поддерживаемые основные и гостевые сети, радио и канал.", "Параметры существующих сетей и радио при подтверждённой схеме."),
+        new("Firewall, NAT и маршруты", "В настройках OpenWrt чтение правил недоступно.", "Проверка правил и маршрутов используется для допуска других изменений. Редактор правил не квалифицирован.",
+            "Поддерживаемые правила, перенаправления портов и маршруты.", "Правки поддерживаемых правил, перенаправлений и статических маршрутов с защитой отката."),
+        new("Службы", "Проверка состояния dnsmasq и сетевых интерфейсов при допуске.", "Управление службами требует отдельной проверки команд и восстановления.",
+            "Показатели служб, доступные в полном сеансе.", "Действия с конкретными службами доступны в их разделах при отдельном допуске."),
+        new("Резервные копии", "В настройках OpenWrt просмотр копий недоступен.", "Перед записью создаётся защитный снимок пакета UCI. Экспорт и восстановление пользователем требуют отдельного адаптера.",
+            "Проверка и просмотр поддерживаемых копий конфигурации.", "Создание и восстановление поддерживаемых копий через соответствующий раздел."),
+        new("Журнал и терминал", "В настройках OpenWrt просмотр журнала недоступен.", "Интерактивный терминал отсутствует в сеансе настроек OpenWrt.",
+            "Системный журнал и события ядра.", "Терминал открывается отдельным интерактивным SSH-сеансом.")
+    ];
 
     readonly Func<string, CancellationToken, Task<OpenWrtPage>> read;
     readonly Func<OpenWrtPage, OpenWrtField, string, bool, Func<TimeSpan, CancellationToken, Task<bool>>,
@@ -26,6 +45,8 @@ internal sealed class OpenWrtWindow : Window
     readonly CancellationTokenSource lifetime = new();
     readonly ListBox navigation = new() { ItemsSource = Groups, SelectedIndex = 0 };
     readonly Button refresh = new() { Content = "Обновить" };
+    readonly Button operations = new() { Content = "Доступные операции" };
+    readonly Button revisions = new() { Content = "Версии DNS", Visibility = Visibility.Collapsed };
     readonly CheckBox writeGrant = new() { Content = "Разрешить запись" };
     readonly TextBlock mode = Label("", "Muted", 13);
     readonly TextBlock sectionTitle = Heading("", 24, AutomationHeadingLevel.Level2);
@@ -61,9 +82,18 @@ internal sealed class OpenWrtWindow : Window
     bool closed;
 
     sealed record PendingChange(OpenWrtField Field, string Input);
+    sealed record Operation(string Name, string OpenWrtRead, string OpenWrtWrite, string GlRead, string GlWrite);
 
     internal OpenWrtWindow(OpenWrtSession session, PlatformSample sample)
-        : this(sample, session.ReadAsync, session.ApplyAsync, session.Dispose) { }
+        : this(sample, session.ReadAsync, session.ApplyAsync, session.Dispose)
+    {
+        revisions.Visibility = Visibility.Visible;
+        revisions.Click += async (_, _) =>
+        {
+            session.ShowDnsRevisions(this);
+            await ReadGroupAsync();
+        };
+    }
 
     OpenWrtWindow(PlatformSample sample, Func<string, CancellationToken, Task<OpenWrtPage>> read,
         Func<OpenWrtPage, OpenWrtField, string, bool, Func<TimeSpan, CancellationToken, Task<bool>>,
@@ -85,7 +115,7 @@ internal sealed class OpenWrtWindow : Window
         var identity = Label(string.Join("  ·  ", new[] { sample.Model, sample.Firmware, sample.Board }
             .Where(item => !string.IsNullOrWhiteSpace(item)).Distinct()), "Muted");
         var logout = new Button { Content = "К подключению" };
-        var headerActions = ButtonBar(refresh, logout);
+        var headerActions = ButtonBar(refresh, operations, revisions, logout);
         headerActions.HorizontalAlignment = HorizontalAlignment.Right;
         DockPanel.SetDock(headerActions, Dock.Right);
         var header = new DockPanel
@@ -114,6 +144,7 @@ internal sealed class OpenWrtWindow : Window
         fields.Columns.Add(Column("Параметр", nameof(OpenWrtField.Label), 1.15));
         fields.Columns.Add(Column("Интерфейс или устройство", nameof(OpenWrtField.TargetLabel), 1.3));
         fields.Columns.Add(Column("Текущее значение", nameof(OpenWrtField.Current), 1.35));
+        fields.Columns.Add(Column("Операция", nameof(OpenWrtField.Access), 1));
         AutomationProperties.SetName(fields, "Текущие параметры раздела");
         AutomationProperties.SetName(value, "Новое значение параметра");
         AutomationProperties.SetLiveSetting(status, AutomationLiveSetting.Polite);
@@ -163,6 +194,8 @@ internal sealed class OpenWrtWindow : Window
         Loaded += async (_, _) => await ReadGroupAsync();
         Closed += (_, _) => ReleaseSession();
         logout.Click += (_, _) => ReturnToLogin();
+        operations.Click += (_, _) => ShowOperations(this, OperationStatus((string)navigation.SelectedItem, page,
+            writeGrant.IsChecked == true));
         refresh.Click += async (_, _) => await ReadGroupAsync();
         navigation.SelectionChanged += async (_, _) => await ReadGroupAsync();
         fields.SelectionChanged += (_, _) => ShowField();
@@ -180,6 +213,58 @@ internal sealed class OpenWrtWindow : Window
         };
         SetStatus("Выберите раздел для чтения.");
         ShowPage(null);
+    }
+
+    static string OperationStatus(string group, OpenWrtPage? snapshot, bool granted)
+    {
+        if (snapshot is null) return $"{group} · обновите раздел для проверки доступа.";
+        string read = snapshot.Config is null ? "Чтение недоступно." : $"Чтение — параметров {snapshot.Fields.Count}.";
+        if (snapshot.Block is string reason) return $"{group} · {read} Запись недоступна. {reason}";
+        int writable = snapshot.Fields.Count(field => field.Writable);
+        string write = writable == 0 ? "Запись недоступна для этих полей." : granted
+            ? $"Запись с подтверждением и откатом — параметров {writable}."
+            : $"Запись — требуется разрешение в сеансе. Параметров с откатом {writable}.";
+        return $"{group} · {read} {write}";
+    }
+
+    internal static void ShowOperations(Window owner, string? currentStatus = null)
+    {
+        StackPanel Platform(bool openWrt)
+        {
+            var panel = new StackPanel { Margin = new Thickness(12) };
+            panel.Children.Add(Label(openWrt
+                ? "Доступ к полям проверяется при чтении раздела. При неизвестной схеме запись закрыта. Базовые сведения о платформе доступны в режиме мониторинга."
+                : "Полный сеанс для Flint 2 GL-MT6000 на проверенной штатной версии 4.11.5 с правами root. Для изменений дополнительно проверяется схема каждого раздела. При неподтверждённой платформе работает базовый мониторинг.", "Muted"));
+            if (openWrt && currentStatus is not null) panel.Children.Add(Below(Label(currentStatus, "Foreground"), 10));
+            foreach (var operation in Operations)
+            {
+                var details = new StackPanel
+                {
+                    Children =
+                    {
+                        Heading(operation.Name, 16, AutomationHeadingLevel.Level2),
+                        Below(Label("Чтение — " + (openWrt ? operation.OpenWrtRead : operation.GlRead), "Foreground"), 4),
+                        Below(Label("Запись и ограничения — " + (openWrt ? operation.OpenWrtWrite : operation.GlWrite), "Muted"), 4)
+                    }
+                };
+                panel.Children.Add(Below(Card(details), 8));
+            }
+            return panel;
+        }
+
+        TabItem Tab(string title, bool openWrt) => new()
+        {
+            Header = title,
+            Content = new ScrollViewer { Content = Platform(openWrt), VerticalScrollBarVisibility = ScrollBarVisibility.Auto }
+        };
+        var tabs = new TabControl { Items = { Tab("OpenWrt", true), Tab("GL.iNet", false) },
+            SelectedIndex = owner is OpenWrtWindow ? 0 : 1 };
+        var dialog = new Window
+        {
+            Owner = owner, Title = "Доступные операции", Width = 800, Height = 680, MinWidth = 540, MinHeight = 400,
+            WindowStartupLocation = WindowStartupLocation.CenterOwner, Content = tabs
+        };
+        dialog.ShowDialog();
     }
 
     static TextBlock Label(string text, string brush, double size = 14) => new()
@@ -291,15 +376,15 @@ internal sealed class OpenWrtWindow : Window
     bool CanEdit =>
         page is { Config: not null, Block: null } &&
         fields.SelectedItem is OpenWrtField selection && page.Fields.Contains(selection) &&
-        !string.IsNullOrEmpty(selection.Option);
+        selection.Writable;
 
     void UpdateControls()
     {
         bool available = !closed && !busy && pending is null;
         bool writeAllowed = writeGrant.IsChecked == true;
-        navigation.IsEnabled = refresh.IsEnabled = available;
+        navigation.IsEnabled = refresh.IsEnabled = operations.IsEnabled = revisions.IsEnabled = available;
         writeGrant.IsEnabled = available &&
-            (writeAllowed || page is { Config: not null, Block: null } && page.Fields.Any(field => field.Option.Length > 0));
+            (writeAllowed || page is { Config: not null, Block: null } && page.Fields.Any(field => field.Writable));
         mode.Text = writeAllowed ? "Запись разрешена в сеансе" : "Только чтение";
         mode.Foreground = FlintAppearance.ColorBrush(writeAllowed ? "Warning" : "Muted");
         settings.Visibility = VisibleWhen(pending is null);
@@ -479,6 +564,16 @@ internal sealed class OpenWrtWindow : Window
             ["wan"] = "interface", ["wan.proto"] = "dhcp", ["wan.metric"] = "10"
         });
         var editable = new OpenWrtPage(config, OpenWrtSettings.Fields(config), null);
+        var channel = new OpenWrtField("Wi-Fi", "Настроенный канал", "radio0", "channel", "36", "", "")
+            { Writable = false };
+        var readOnlyConfig = new NetworkConfig("wireless", new string('b', 64), new Dictionary<string, string>());
+        var readOnlyPage = new OpenWrtPage(readOnlyConfig, [channel], null);
+        if (!OperationStatus("Сеть", editable, false).Contains("требуется разрешение", StringComparison.Ordinal) ||
+            !OperationStatus("Сеть", editable, true).Contains("подтверждением и откатом", StringComparison.Ordinal) ||
+            !OperationStatus("Сеть", editable with { Block = blocked }, true).Contains(blocked, StringComparison.Ordinal) ||
+            !OperationStatus("Wi-Fi", readOnlyPage, true).Contains("Запись недоступна", StringComparison.Ordinal) ||
+            !OperationStatus("DNS", null, false).Contains("обновите раздел", StringComparison.Ordinal))
+            throw new InvalidOperationException("Отображение допуска и ограничений OpenWrt.");
         OpenWrtWindow window = null!;
         window = new OpenWrtWindow(PlatformSample.Parse(frame),
             (_, _) => ++reads switch
@@ -527,7 +622,7 @@ internal sealed class OpenWrtWindow : Window
                 throw new InvalidOperationException("Проверка формата нового значения OpenWrt.");
             window.value.Text = "020";
             window.PreviewChange();
-            if (window.pending is null || writes != 0 || !window.back.IsDefault || window.navigation.IsEnabled ||
+            if (window.pending is null || writes != 0 || !window.back.IsDefault || window.navigation.IsEnabled || window.operations.IsEnabled ||
                 !window.reviewDetail.Text.Contains("Новое значение — «20»", StringComparison.Ordinal))
                 throw new InvalidOperationException("Предварительный просмотр записи OpenWrt.");
             window.CancelPreview();
@@ -559,6 +654,10 @@ internal sealed class OpenWrtWindow : Window
             if (reads != 3 || window.page is not null || window.status.Text != ReadError ||
                 window.fields.Visibility != Visibility.Collapsed || window.preview.IsEnabled)
                 throw new InvalidOperationException("Очистка данных OpenWrt после ошибки чтения.");
+            window.ShowPage(readOnlyPage);
+            window.fields.SelectedIndex = 0;
+            if (window.writeGrant.IsEnabled || window.preview.IsEnabled || window.CanEdit || !window.value.IsReadOnly)
+                throw new InvalidOperationException("Канал OpenWrt доступен только для чтения.");
         }
         finally { window.Close(); }
         if (releases != 1)

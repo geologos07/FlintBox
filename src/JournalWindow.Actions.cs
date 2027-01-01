@@ -216,7 +216,7 @@ internal sealed partial class JournalWindow
             {
                 Title = "Экспорт видимых записей журнала",
                 FileName = "FlintBox-journal-" + DateTime.Now.ToString("yyyyMMdd-HHmmss", CultureInfo.InvariantCulture),
-                InitialDirectory = @"D:\", Filter = "Текстовый журнал (*.txt)|*.txt",
+                InitialDirectory = LocalData.Root, Filter = "Текстовый журнал (*.txt)|*.txt",
                 DefaultExt = ".txt", AddExtension = true
             };
             if (dialog.ShowDialog(this) != true) return;
@@ -243,10 +243,10 @@ internal sealed partial class JournalWindow
     private static void ExportRows(string path, IReadOnlyList<JournalEntry> rows, CancellationToken token)
     {
         if (!Path.IsPathFullyQualified(path) || path.Length < 4 || path[3..].Contains(':'))
-            throw new IOException("Выберите обычный файл на диске D:.");
+            throw new IOException("Выберите обычный файл на локальном диске.");
         path = AdminBackup.SafeDestination(path);
-        if (new DriveInfo(@"D:\").DriveType is not (DriveType.Fixed or DriveType.Removable))
-            throw new IOException("Для экспорта требуется локальный диск D:.");
+        if (new DriveInfo(Path.GetPathRoot(path)!).DriveType is not (DriveType.Fixed or DriveType.Removable))
+            throw new IOException("Для экспорта требуется локальный диск.");
 
         string staging = Path.Combine(Path.GetDirectoryName(path)!, $".FlintBox-journal-{Guid.NewGuid():N}.part");
         try

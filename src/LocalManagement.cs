@@ -109,7 +109,7 @@ internal static class LocalManagement
 internal static class LocalObservation
 {
     // Only metadata is read. A quiet log does not prove that other observations have ended.
-    internal static string? BlockReason(string root=@"D:\FlintBox\Public\Backups")
+    internal static string? BlockReason(string? root=null)
     {
         // Directory.Exists also returns false for access errors. Only missing optional
         // directories are equivalent to an unused experiment log.
@@ -126,6 +126,7 @@ internal static class LocalObservation
         try
         {
             var limit=DateTime.UtcNow.AddMinutes(-3);
+            root??=LocalData.Child("Backups");
             var acceptance=Path.Combine(root,"Acceptance");
             if(LogFolder(acceptance) && Directory.EnumerateFiles(acceptance,"Memory48-*.csv")
                 .Any(path=>File.GetLastWriteTimeUtc(path)>=limit))
@@ -138,7 +139,7 @@ internal static class LocalObservation
                         return "Обнаружена активность наблюдения Wi-Fi. Изменения временно заблокированы.";
         }
         catch(Exception ex) when(ex is IOException or UnauthorizedAccessException)
-        { return "Не удалось проверить журналы наблюдений. Проверьте доступ к диску D:."; }
+        { return "Не удалось проверить журналы наблюдений. Проверьте доступ к локальному каталогу."; }
         return null;
     }
 }

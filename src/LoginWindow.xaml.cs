@@ -8,6 +8,7 @@ namespace FlintBox;
 
 public partial class LoginWindow : Window
 {
+    private void SelectLanguage(object sender,RoutedEventArgs e) { if(!busy)UiLanguage.Configure(this); }
     private void FirstSetup(object sender, RoutedEventArgs e)
     {
         if (!busy) new FirstSetupWindow { Owner = this }.ShowDialog();
@@ -31,6 +32,7 @@ public partial class LoginWindow : Window
         Bind(store.Selected);
         Feedback.Text=notice??"";
         Closed+=(_,_)=>{closed.Cancel(); Password.Clear();};
+        UpdateCenter.Track(this,UpdateNotice,()=>busy);
         if(allowAuto && store.Auto && !damaged) ContentRendered+=AutoStart;
     }
 

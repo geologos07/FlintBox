@@ -384,7 +384,7 @@ internal sealed class AdminWindow : Window
         if (LiveRows.Selected<AdminFile>(listing) is not AdminFile { IsDirectory: false } item) return;
         try
         {
-            string? path = SaveDialog("Все файлы|*.*", Path.GetFileName(item.Path), @"D:\FlintBox\Public\Transfers", this);
+            string? path = SaveDialog("Все файлы|*.*", Path.GetFileName(item.Path), LocalData.Child("Transfers"), this);
             if (path is not null) AddTransfer(new(item.Path, path, false));
         }
         catch (IOException ex) { status.Text = ex.Message; }
@@ -467,7 +467,7 @@ internal sealed class AdminWindow : Window
         Run("Читаем настройки, пакеты и сценарии…", async token =>
         {
             string? path = SaveDialog("Защищённая копия FlintBox|*.fbxa",
-                $"FlintBox-{DateTime.Now:yyyyMMdd-HHmmss}.fbxa", @"D:\FlintBox\Public\Backups\Router", this);
+                $"FlintBox-{DateTime.Now:yyyyMMdd-HHmmss}.fbxa", LocalData.Child("Backups","Router"), this);
             if (path is null) { status.Text = "Сохранение отменено."; return; }
             byte[] raw = await operations.CaptureSystemBackup(secret, token);
             try { await Task.Run(() => AdminBackup.Save(profile, path, raw), token); }
@@ -637,7 +637,7 @@ internal sealed class AdminWindow : Window
         Run("Сохраняем отчёт…", async token =>
         {
             string? path = SaveDialog("Отчёт FlintBox|*.txt", $"FlintBox-{DateTime.Now:yyyyMMdd-HHmmss}.txt",
-                @"D:\FlintBox\Public\Acceptance", this);
+                LocalData.Child("Acceptance"), this);
             if (path is null) { status.Text = "Сохранение отменено."; return; }
             await using var file = new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.None);
             await using var writer = new StreamWriter(file);
@@ -652,7 +652,7 @@ internal sealed class AdminWindow : Window
         Run("Скачиваем образ с GL.iNet и сверяем SHA-256…", async token =>
         {
             string? path = SaveDialog("Образ прошивки|*.bin;*.tar", Path.GetFileName(image.Url.AbsolutePath),
-                @"D:\FlintBox\Public\Firmware", this);
+                LocalData.Child("Firmware"), this);
             if (path is null) { status.Text = "Загрузка отменена."; return; }
             await AdminFirmware.Download(image, path, token);
             verifiedImage = path;

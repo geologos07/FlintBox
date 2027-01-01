@@ -13,7 +13,7 @@ internal sealed class MemoryHistory(string device)
     private const long SizeLimit=128*1024*1024;
     private const int LinesLimit=7200;
     private static readonly object DiskLock=new();
-    private readonly string directory=Path.Combine(@"D:\FlintBox\Public\History",
+    private readonly string directory=Path.Combine(LocalData.Child("History"),
         Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(device))));
 
     private string SettingsPath => Path.Combine(directory,"thresholds.json");
