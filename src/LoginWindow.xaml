@@ -40,10 +40,12 @@
     <StackPanel x:Name="KeyBox"><TextBlock Text="Закрытый ключ OpenSSH" Style="{StaticResource Caption}"/><DockPanel><Button DockPanel.Dock="Right" Content="Выбрать…" Click="Browse" Margin="8,0,0,0"/><TextBox x:Name="KeyPath"/></DockPanel></StackPanel>
     <StackPanel x:Name="PasswordPanel"><TextBlock x:Name="PasswordLabel" Text="Пароль" Style="{StaticResource Caption}"/><PasswordBox x:Name="Password" Background="{StaticResource Flint.Field}" BorderBrush="{StaticResource Flint.Border}" Foreground="{StaticResource Flint.Foreground}" CaretBrush="White" Padding="10,8" MaxLength="512"/></StackPanel>
     <WrapPanel Margin="0,15,0,10"><CheckBox x:Name="Remember" Content="Запомнить пароль" Margin="0,0,20,0" Checked="RememberChanged" Unchecked="RememberChanged"/><CheckBox x:Name="Auto" Content="Автоподключение"/></WrapPanel>
-    <CheckBox x:Name="UseSudo" Content="Повышать права через sudo на Flint"/>
-    <TextBlock Text="Для sudo -n на Flint нужно заранее разрешить этой учётной записи запуск команд через sudo без пароля." TextWrapping="Wrap" Foreground="{StaticResource Flint.Muted}" FontSize="12" Margin="0,4,0,10"/>
+    <CheckBox x:Name="UseSudo" Content="Повышать права через sudo на роутере"/>
+    <TextBlock Text="Включайте только для учётной записи, которой уже разрешён sudo -n. Для базового чтения повышение прав обычно не требуется." TextWrapping="Wrap" Foreground="{StaticResource Flint.Muted}" FontSize="12" Margin="0,4,0,10"/>
     <TextBox IsReadOnly="True" BorderThickness="0" Background="Transparent" Padding="0" MinHeight="0" ToolTip="Выделите отпечаток и нажмите Ctrl+C" x:Name="Fingerprint" TextWrapping="Wrap" Foreground="{StaticResource Flint.Muted}" FontSize="12"/>
     <TextBlock x:Name="Feedback" TextWrapping="Wrap" Foreground="{StaticResource Flint.Warning}" MinHeight="30" FontSize="13" Margin="0,3"/>
+    <Button HorizontalAlignment="Left" Content="Настройка OpenWrt…" Click="OpenWrtSettingsLogin" Margin="0,0,0,8"
+            ToolTip="Отдельный вход для стандартной OpenWrt. По умолчанию только чтение. Для GL.iNet используйте «Подключиться»."/>
     <DockPanel><Button DockPanel.Dock="Right" Content="Подключиться   →" IsDefault="True" Style="{StaticResource Flint.PrimaryButton}" FontWeight="SemiBold" Click="Login" Padding="22,11"/>
      <WrapPanel><Button Content="Сохранить профиль" Click="SaveProfile" Padding="15,11" Margin="0,0,8,0"/>
       <Button Content="Проверить SSH" Click="CheckSsh" ToolTip="Проверить ключ устройства без входа" Padding="15,11"/>

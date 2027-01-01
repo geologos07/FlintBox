@@ -7,13 +7,16 @@ using System.Windows.Data;
 using System.Windows.Threading;
 using System.Windows.Media.Imaging;
 using System.Globalization;
+using System.Reflection;
 
 
 namespace FlintBox;
 
 public partial class MainWindow : Window
 {
-    internal static string BuildNumber { get; } = typeof(MainWindow).Assembly.GetName().Version!.ToString(3) + " Public";
+    internal static string BuildNumber { get; } = typeof(MainWindow).Assembly.GetName().Version!.ToString(3) +
+        (typeof(MainWindow).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion
+            .Contains("-dev", StringComparison.Ordinal) == true ? "-dev" : "") + " Public";
     static Brush ColorOf(string hex) => (Brush)new BrushConverter().ConvertFromString(hex)!;
     static readonly Brush Aqua=ColorOf("#58E3C2"), Muted=ColorOf("#A0B1C9"), Gold=ColorOf("#F6C470");
     readonly string[] pages=["Обзор","Интерфейсы","Клиенты","Система","Подключение"];
@@ -140,6 +143,15 @@ public partial class MainWindow : Window
     {
         // Tests pump the dispatcher after disposing hidden windows.
         Application.Current.ShutdownMode = ShutdownMode.OnExplicitShutdown;
+        PlatformChecks.CheckOffline();
+        Router.CheckPlatformTransport();
+        BasicMonitorWindow.CheckOffline();
+        Console.WriteLine("PASS GL.iNet profiles, isolation, service data and hardware gates");
+        OpenWrtSettings.CheckOffline();
+        OpenWrtChecks.CheckOffline();
+        OpenWrtWindow.CheckOffline();
+        Console.WriteLine("PASS OpenWrt settings and WPF approval flow");
+        Console.WriteLine("PASS platform selection, transport and basic dashboard");
         LoginWindow.CheckOffline();
         HostTrustDialog.CheckOffline();
         CheckClientKindPicker();
@@ -522,6 +534,13 @@ public partial class MainWindow : Window
         catch(Exception ex)
         {
             if(lifetime.IsCancellationRequested)return;
+            if (ex is PlatformRejected)
+            {
+                session.Dispose();
+                reconnectBlocked = true;
+                Disconnect(ex.Message);
+                return;
+            }
             if (ex is SshLoginRejected)
             {
                 session.Dispose();

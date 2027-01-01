@@ -85,7 +85,7 @@ internal sealed partial class FirstSetupWindow : Window
                 ? $"GL-MT6000 · MAC {DisplayMac(device)}. Первичная настройка уже выполнена."
                 : protocol.Attempted(device)
                     ? $"GL-MT6000 · MAC {DisplayMac(device)}. Настройка пока не подтверждена. Подождите и проверьте состояние снова. Если устройство всё ещё не настроено, перезапустите FlintBox перед новой ручной попыткой."
-                    : $"GL-MT6000 · MAC {DisplayMac(device)}. Роутер ожидает первичной настройки.";
+                    : $"GL-MT6000 · MAC {DisplayMac(device)}. Прошивка 4.11.5 подтверждена. Роутер ожидает первичной настройки.";
         }
         catch (Exception ex) { ShowError(ex); }
         finally { busy = false; UpdateControls(); }

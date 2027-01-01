@@ -30,7 +30,7 @@ internal sealed record DeviceCapabilities
     public bool WanMismatch { get; init; }
     public bool Discovered { get; init; }
 
-    internal bool SupportedPlatform => Discovered && Uid == 0 && Board == "glinet,gl-mt6000" && Firmware == "4.11.5";
+    internal bool SupportedPlatform => Discovered && Uid == 0 && GlProfile.Identify(Board, Firmware) == GlProfile.Flint;
 
     internal DeviceAccess Route(DeviceOperation operation) => operation switch
     {

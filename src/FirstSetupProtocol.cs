@@ -79,6 +79,20 @@ internal sealed class FirstSetupProtocol(
                upper && password.Contains('_');
     }
 
+    internal static bool SetupFirmware(JsonElement result)
+    {
+        if (result.ValueKind != JsonValueKind.Object) return false;
+        bool found = false;
+        foreach (var item in result.EnumerateObject())
+        {
+            if (item.Name is not ("firmware_version" or "firmware" or "glversion")) continue;
+            if (item.Value.ValueKind != JsonValueKind.String || item.Value.GetString() != GlProfile.Flint.Firmware)
+                return false;
+            found = true;
+        }
+        return found;
+    }
+
     internal bool Attempted(FirstSetupDevice device) => attempts.ContainsKey(device.Mac);
 
     internal async Task<FirstSetupDevice> InspectAsync(FirstSetupEndpoint endpoint, CancellationToken token)
@@ -91,6 +105,10 @@ internal sealed class FirstSetupProtocol(
             model.GetString()?.ToLowerInvariant() is not ("mt6000" or "gl-mt6000") ||
             !result.TryGetProperty("mac", out var mac) || mac.ValueKind != JsonValueKind.String)
             throw new FirstSetupException("Роутер не вернул подтверждённое состояние GL-MT6000.");
+        // A status-only reply is sufficient on an already configured device.
+        // Before offering or sending init, require unambiguous firmware evidence at every inspection.
+        if (!state.GetBoolean() && !SetupFirmware(result))
+            throw new FirstSetupException("Панель не подтвердила прошивку GL-MT6000 4.11.5. Для первой настройки используйте штатную панель GL.iNet.");
         var rawMac = mac.GetString()!;
         if (!Regex.IsMatch(rawMac, @"\A(?:[a-fA-F0-9]{12}|[a-fA-F0-9]{2}(?::[a-fA-F0-9]{2}){5}|[a-fA-F0-9]{2}(?:-[a-fA-F0-9]{2}){5})\z"))
             throw new FirstSetupException("Роутер не вернул корректный MAC-адрес.");

@@ -9,6 +9,11 @@ internal static class NetworkChangesScripts
         umask 077
         area=/tmp/flintbox-network
         active=$area/active
+        # Standard device flow has its own admission. The portable adapter adds
+        # operation-specific checks without widening this device predicate.
+        ow_portable=no
+        ow_guard(){ return 0; }
+        ow_verify(){ return 0; }
         supported(){
             [ "$(id -u)" = 0 ] &&
             [ "$(cat /tmp/sysinfo/board_name)" = glinet,gl-mt6000 ] &&
@@ -175,6 +180,7 @@ internal static class NetworkChangesScripts
         exec 9<&-
         mkdir "$tx" || result BUSY
         created=yes
+        ow_guard || result CONFLICT
         mkdir "$tx/new" "$tx/delta"
         [ "$expected" = "$(file_state "$src")" ] || result STALE
         if [ "$expected" != "$absent" ]; then
@@ -261,8 +267,13 @@ internal static class NetworkChangesScripts
         installed=no
         binding=
         detach_candidate(){
-            [ -n "$binding" ] && [ "$(mount_id)" = "$binding" ] &&
-                [ "$(file_state "$src")" = "$changed" ] && umount "$src" || return 1
+            [ -n "$binding" ] && [ "$(mount_id)" = "$binding" ] || return 1
+            if [ "$(file_state "$src")" != "$changed" ]; then
+                [ "$1" = rollback ] && [ "$ow_portable" = yes ] || return 1
+                # Preserve a concurrent edit to our own trial file for inspection.
+                cp -p "$src" "$tx/divergent" || return 1
+            fi
+            umount "$src" || return 1
             binding=
             [ "$(file_state "$src")" = "$expected" ]
         }
@@ -294,6 +305,7 @@ internal static class NetworkChangesScripts
         }
 
         routing_guards(){
+            if [ "$ow_portable" = yes ]; then ow_routes; return $?; fi
             local mangle ruleset
             case "$package" in
                 dhcp)
@@ -320,7 +332,7 @@ internal static class NetworkChangesScripts
             trap '' HUP INT TERM
             if [ "$installed" = yes ] && [ ! -f "$tx/confirmed" ]; then
                 if [ -n "$binding" ]; then
-                    detach_candidate || { state ROLLBACK_FAILED; return 1; }
+                    detach_candidate rollback || { state ROLLBACK_FAILED; return 1; }
                 fi
                 current=$(file_state "$src" || :)
                 if [ "$current" = "$expected" ]; then
@@ -341,8 +353,8 @@ internal static class NetworkChangesScripts
             fi
             rm -f "$transient"
             if [ "$(cat "$tx/state")" != ROLLBACK_FAILED ]; then
-                rm -rf "$tx/new" "$tx/delta"
-                rm -f "$tx/lan" "$tx/lan-dependencies" "$tx/edit" "$tx/worker" "$tx/previous" "$tx/commit" "$tx/confirmed"
+                rm -rf "$tx/new" "$tx/delta" "$tx/decision"
+                rm -f "$tx/lan" "$tx/lan-dependencies" "$tx/edit" "$tx/worker" "$tx/previous" "$tx/commit" "$tx/confirmed" "$tx/cancel" "$tx/deadline"
                 rmdir "$active"
             fi
         }
@@ -351,6 +363,7 @@ internal static class NetworkChangesScripts
         trap '' HUP
         state STARTED
         changed=$(digest "$tx/new/$package")
+        ow_guard || { state CONFLICT; exit 0; }
         guards=$(routing_guards) || { state ROUTING_GUARD; exit 0; }
         maintenance_idle || { state CONFLICT; exit 0; }
         case "$package" in
@@ -389,11 +402,15 @@ internal static class NetworkChangesScripts
         reload || exit 1
         maintenance_idle && guards_current || exit 1
         [ "$(digest "$src")" = "$changed" ] || exit 1
-        state PENDING
+        ow_verify || exit 1
         now(){ cut -d . -f1 /proc/uptime; }
         expires=$(( $(now) + 60 ))
+        if [ "$ow_portable" = yes ]; then echo "$expires" > "$tx/deadline"; fi
+        state PENDING
         while [ "$(now)" -lt "$expires" ]; do
+            [ ! -f "$tx/cancel" ] || exit 0
             if [ -f "$tx/commit" ] && [ "$(digest "$src")" = "$changed" ]; then
+                ow_verify && [ "$(now)" -lt "$expires" ] || exit 1
                 case "$package" in
                     gl_timer) timer_verify "$src" "$timer_other" && timer_reboot_far || exit 1 ;;
                     oui-httpd) local_access_verify || exit 1 ;;
@@ -405,7 +422,7 @@ internal static class NetworkChangesScripts
                     if [ -f "$tx/lan" ]; then lan_dependencies_valid "$tx" || exit 1; fi
                     [ -z "$(uci -q changes "$package")" ] || exit 1
                     cp -p "$tx/new/$package" "$transient" && [ "$(digest "$transient")" = "$changed" ] || exit 1
-                    detach_candidate || { installed=no; state ROLLBACK_FAILED; exit 1; }
+                    detach_candidate confirm || exit 1
                     [ "$(file_state "$src")" = "$expected" ] && mv -f "$transient" "$src" &&
                         [ "$(file_state "$src")" = "$changed" ] || exit 1
                 fi
@@ -424,8 +441,23 @@ internal static class NetworkChangesScripts
         state=$(cat "$tx/state" 2>/dev/null || :)
         case "$state" in
             PENDING)
+                if [ "$operation" = remaining ]; then
+                    expires=$(cat "$tx/deadline") || result UNKNOWN
+                    case "$expires" in ''|*[!0-9]*) result UNKNOWN ;; esac
+                    left=$((expires - $(cut -d . -f1 /proc/uptime)))
+                    [ "$left" -gt 0 ] && [ "$left" -le 60 ] || result UNKNOWN
+                    result "LEFT_$left"
+                fi
+                if [ "$operation" = cancel ]; then
+                    [ ! -f "$tx/commit" ] || result CONFLICT
+                    mkdir "$tx/decision" 2>/dev/null || result CONFLICT
+                    : > "$tx/cancel"
+                    result PENDING
+                fi
                 if [ "$operation" = confirm ]; then
+                    [ ! -f "$tx/cancel" ] || result CONFLICT
                     if [ -f "$tx/lan" ]; then lan_confirm "$tx" || result CONFLICT; fi
+                    mkdir "$tx/decision" 2>/dev/null || result CONFLICT
                     : > "$tx/commit"
                     n=0
                     while [ "$n" -lt 4 ] && [ "$(cat "$tx/state")" = PENDING ]; do
@@ -435,7 +467,7 @@ internal static class NetworkChangesScripts
                     result "$(cat "$tx/state")"
                 fi
                 result PENDING ;;
-            STALE|STARTED|CONFIRMED|ROLLED_BACK|ROLLBACK_FAILED|INVALID|PORT_CONNECTED|TIMER_NEAR|TIMER_CONFLICT|TIMER_UNSUPPORTED) result "$state" ;;
+            STALE|CONFLICT|ROUTING_GUARD|STARTED|CONFIRMED|ROLLED_BACK|ROLLBACK_FAILED|INVALID|PORT_CONNECTED|TIMER_NEAR|TIMER_CONFLICT|TIMER_UNSUPPORTED) result "$state" ;;
             *) result STARTED ;;
         esac
         """;

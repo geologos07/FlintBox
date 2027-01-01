@@ -3,6 +3,9 @@ namespace FlintBox;
 
 internal sealed class DeviceMonitor(Router transport) : IDisposable
 {
+    internal bool BasicOnly => transport.BasicOnly;
+    internal Task<string> ReadGlStatus(PlatformSample previous, CancellationToken token) =>
+        transport.ReadGlStatus(previous, token);
     internal Task<string> Read(CancellationToken token) => transport.Read(token);
 
     public void Dispose() => transport.Dispose();
@@ -10,9 +13,14 @@ internal sealed class DeviceMonitor(Router transport) : IDisposable
 
 internal sealed partial class DeviceOperations
 {
-    internal async Task<(DeviceMonitor Session, string Raw)> OpenMonitor(string? password, CancellationToken token)
+    internal async Task<(DeviceMonitor Session, string Raw)> OpenMonitor(string? password, CancellationToken token, bool allowBasic = false)
     {
         var (transport, raw) = await Router.Connect(Connection, password, token);
+        if (transport.BasicOnly && !allowBasic)
+        {
+            transport.Dispose();
+            throw new PlatformRejected("Доступен только базовый мониторинг. Откройте профиль заново.");
+        }
         return (new DeviceMonitor(transport), raw);
     }
 

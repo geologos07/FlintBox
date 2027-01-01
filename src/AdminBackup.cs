@@ -10,7 +10,8 @@ namespace FlintBox;
 
 internal sealed record AdminDevice(string Board, string Firmware, bool Sysupgrade, bool Busy)
 {
-    internal bool IsFlint2 => Board == "glinet,gl-mt6000";
+    internal bool IsFlint2 => Board == GlProfile.Flint.Board;
+    internal bool CanRestore => GlProfile.Identify(Board, Firmware) == GlProfile.Flint;
 }
 
 internal sealed record AdminBackupEntry(string Name, UnixFileMode Mode, byte[] Contents);
@@ -225,6 +226,8 @@ public sealed partial class Router
     const string AdminCaptureScript = """
         cd /
         board=$(cat /tmp/sysinfo/board_name)
+        [ "$board" = glinet,gl-mt6000 ] && [ "$(cat /etc/glversion)" = 4.11.5 ] &&
+            [ "$(id -u)" = 0 ] || exit 1
         packages=$(opkg list-installed)
         printf '%s\0%s\0' "$board" "$packages"
         set -- etc/glversion etc/config/network
@@ -313,11 +316,11 @@ public sealed partial class Router
         IReadOnlyList<AdminBackupEntry> selected, bool allowed, CancellationToken token)
     {
         AdminRequireChanging(allowed);
-        if (selected.Count == 0 || !backup.Device.IsFlint2 || selected.Any(file =>
+        if (selected.Count == 0 || !backup.Device.CanRestore || selected.Any(file =>
             !AdminBackupContents.Selectable(file.Name) || !backup.Files.Contains(file)))
             throw new InvalidDataException("Выберите поддерживаемые компоненты той же установки.");
         var device = await AdminStatus(profile, password, token);
-        if (!device.IsFlint2 || device.Busy || device.Firmware != backup.Device.Firmware)
+        if (!device.CanRestore || device.Busy || device.Firmware != backup.Device.Firmware)
             throw new InvalidOperationException("Проверьте модель и версию прошивки. Восстановление блокируется, если обнаружены файлы дополнительных служб Flint или обновления системы.");
         foreach (var file in selected)
         {
@@ -325,6 +328,7 @@ public sealed partial class Router
             string path = "/" + file.Name;
             string digest = Convert.ToHexStringLower(SHA256.HashData(file.Contents));
             string script = AdminBusyCheck + "\n" + $$"""
+                test "$(id -u)" = 0
                 test "$(cat /tmp/sysinfo/board_name)" = glinet,gl-mt6000
                 test "$(cat /etc/glversion)" = {{AdminQuote(device.Firmware)}}
                 test_maintenance_idle

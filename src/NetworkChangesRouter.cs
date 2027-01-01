@@ -12,6 +12,11 @@ public sealed partial class Router
         if (!NetworkInput.Packages.Contains(package) || package.StartsWith("flintbox-",StringComparison.Ordinal)) throw new InvalidDataException();
         var output=await RunNetworkScript(profile,password,
             NetworkChangesScripts.Common+"\npackage="+NetworkInput.Quote(package)+"\n"+NetworkChangesScripts.Read,token);
+        return ParseNetworkConfig(package, output);
+    }
+
+    internal static NetworkConfig ParseNetworkConfig(string package, string output)
+    {
         var lines=output.Split('\n',StringSplitOptions.RemoveEmptyEntries);
         if (lines.LastOrDefault()!="FBX_NET OK" || lines.Length<2 ||
             !Regex.IsMatch(lines[0],@"\Adigest [a-f0-9]{64}\z"))

@@ -173,12 +173,15 @@ public partial class LoginWindow : Window
         next.Save();store=next;
     }
 
-    async Task Connect(bool automatic = false)
+    async void OpenWrtSettingsLogin(object sender, RoutedEventArgs e) => await Connect(manageOpenWrt: true);
+
+    async Task Connect(bool automatic = false, bool manageOpenWrt = false)
     {
         if(busy||closed.IsCancellationRequested)return;
         busy=true;
         LoginForm.IsEnabled = false;
         DeviceMonitor? session=null;
+        OpenWrtSession? settings=null;
         try
         {
             var p=Candidate();
@@ -209,9 +212,36 @@ public partial class LoginWindow : Window
                 secret = entered.Length != 0 ? entered : saved != null ? (p with { Secret = saved }).ReadPassword() : null;
                 if (persist) p = WithRememberedPassword(p, entered);
             }
-            Feedback.Text="Входим по SSH и читаем состояние Flint…";
-            var result=await DeviceOperations.For(p).OpenMonitor(secret,closed.Token);
+            Feedback.Text="Входим по SSH и определяем платформу роутера…";
+            if (manageOpenWrt)
+            {
+                var ready = await Router.OpenStandard(p, secret, closed.Token);
+                secret = null;
+                settings = ready.Session;
+                closed.Token.ThrowIfCancellationRequested();
+                if (persist) Persist(p.AfterSuccessfulLogin());
+                var window = new OpenWrtWindow(settings, ready.Sample);
+                Application.Current.MainWindow = window;
+                window.Show();
+                settings = null;
+                Close();
+                return;
+            }
+            var result=await DeviceOperations.For(p).OpenMonitor(secret,closed.Token,allowBasic: true);
             session=result.Session;
+            if (session.BasicOnly)
+            {
+                secret = null;
+                closed.Token.ThrowIfCancellationRequested();
+                var sample = PlatformSample.Parse(result.Raw);
+                if (persist) Persist(p.AfterSuccessfulLogin());
+                var basic = new BasicMonitorWindow(p, session, sample);
+                Application.Current.MainWindow = basic;
+                basic.Show();
+                session = null;
+                Close();
+                return;
+            }
             // Keep a protected copy for polling this window only. Persist() still receives the original profile.
             var transientSecret=p.PasswordMode && p.Secret==null && secret!=null ? p.WithPassword(secret).Secret : null;
             secret=null;
@@ -242,7 +272,7 @@ public partial class LoginWindow : Window
                 UnauthorizedAccessException=>"Нет прав доступа к профилю или файлу ключа.",
                 _=>"Подключение не выполнено. Проверьте OpenSSH и параметры профиля."};
         }
-        finally {session?.Dispose();busy=false;LoginForm.IsEnabled=true;}
+        finally {settings?.Dispose();session?.Dispose();busy=false;LoginForm.IsEnabled=true;}
     }
     void SaveProfile(object sender,RoutedEventArgs e)
     {

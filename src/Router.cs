@@ -219,6 +219,12 @@ public sealed partial class Router : IDisposable
         {
             if (!discoverySent)
             {
+                var frame = await ProbePlatform(process.StandardInput, process.StandardOutput, BasicOnly, cts.Token);
+                if (frame != null)
+                {
+                    BasicOnly = true;
+                    return frame;
+                }
                 await process.StandardInput.WriteAsync(Discovery.AsMemory(),cts.Token);
                 discoverySent = true;
             }
@@ -235,8 +241,9 @@ public sealed partial class Router : IDisposable
         catch(OperationCanceledException) when(!token.IsCancellationRequested)
         {
             Dispose();
-            throw new IOException("Истекло время ожидания ответа Flint.");
+            throw new IOException("Истекло время ожидания ответа роутера.");
         }
+        catch(PlatformRejected) { Dispose(); throw; }
         catch(IOException) { }
         var failure = await ReadSshError(token);
         Dispose();
@@ -249,7 +256,7 @@ public sealed partial class Router : IDisposable
         token.ThrowIfCancellationRequested();
         if (useSudo && err.Split('\n').Any(line => line.StartsWith("sudo:", StringComparison.Ordinal) ||
             line.Contains("sudo: not found", StringComparison.Ordinal)))
-            return new IOException("Не удалось запустить sudo -n на Flint. Проверьте настройку sudo без пароля для этой учётной записи.");
+            return new IOException("Не удалось запустить sudo -n на роутере. Проверьте настройку sudo без пароля для этой учётной записи.");
         return SshTrust.Failure(err, passwordMode);
 
     }
